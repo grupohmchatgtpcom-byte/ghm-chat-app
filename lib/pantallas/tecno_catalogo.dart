@@ -7,6 +7,7 @@ import '../modelos/tecno_panel.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/foto_producto.dart';
+import '../ui/selector_buscable.dart';
 import '../ui/tecno_ui.dart';
 
 /// Catálogo exclusivo TECNOGHM con comisiones del vendedor y «Modo cliente» para ocultarlas al compartir.
@@ -37,6 +38,7 @@ class _TecnoCatalogoPantallaState extends State<TecnoCatalogoPantalla> {
   bool _modoCliente = false;
   int _pagina = 1;
   bool _cargando = true;
+  bool _marcandoTodos = false;
   bool _publicando = false;
   String? _error;
   TecnoCatalogoData? _datos;
@@ -159,6 +161,59 @@ class _TecnoCatalogoPantallaState extends State<TecnoCatalogoPantalla> {
     );
   }
 
+  Future<void> _alternarMarcarTodos(TecnoCatalogoData cat) async {
+    final total = cat.total > 0 ? cat.total : cat.productos.length;
+    final todosVis = cat.productos.isNotEmpty && cat.productos.every((p) => _seleccion.containsKey(p.id));
+    final todosMarcados = total > 0 && _seleccion.length >= total && todosVis;
+    if (todosMarcados) {
+      setState(_seleccion.clear);
+      return;
+    }
+    if (total <= cat.productos.length) {
+      setState(() {
+        for (final p in cat.productos) {
+          _seleccion[p.id] = p;
+        }
+      });
+      if (_seleccion.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${_seleccion.length} producto(s) seleccionados')),
+        );
+      }
+      return;
+    }
+    setState(() => _marcandoTodos = true);
+    try {
+      final q = <String, String>{
+        if (_busqueda.text.trim().isNotEmpty) 'q': _busqueda.text.trim(),
+        if (_categoriaId.isNotEmpty) 'categoria_id': _categoriaId,
+        if (_marcaId.isNotEmpty) 'marca_id': _marcaId,
+        'stock': _stock,
+        'orden': _orden,
+        if (_soloComision && !_modoCliente) 'solo_comision': '1',
+        'por_pagina': '0',
+      };
+      final r = await widget.api.get('/tecno/catalogo', query: q);
+      if (!mounted) return;
+      final todos = TecnoCatalogoData.fromJson(r).productos;
+      setState(() {
+        for (final p in todos) {
+          _seleccion[p.id] = p;
+        }
+        _marcandoTodos = false;
+      });
+      if (_seleccion.isNotEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('${_seleccion.length} producto(s) seleccionados')),
+        );
+      }
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _marcandoTodos = false);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.mensaje)));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final cat = _datos;
@@ -261,132 +316,134 @@ class _TecnoCatalogoPantallaState extends State<TecnoCatalogoPantalla> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      SizedBox(
-                        width: 140,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _stock,
-                          isExpanded: true,
-                          isDense: true,
-                          decoration: const InputDecoration(labelText: 'Stock', isDense: true),
-                          items: const [
-                            DropdownMenuItem(value: 'con_stock', child: Text('Con stock', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'todos', child: Text('Todos', overflow: TextOverflow.ellipsis)),
-                            DropdownMenuItem(value: 'sin_stock', child: Text('Sin stock', overflow: TextOverflow.ellipsis)),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setState(() => _stock = v);
-                            _cargar(resetPag: true);
-                          },
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 165,
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _orden,
-                          isExpanded: true,
-                          isDense: true,
-                          decoration: const InputDecoration(labelText: 'Orden', isDense: true),
-                          items: [
-                            const DropdownMenuItem(value: 'nombre', child: Text('Nombre A–Z', overflow: TextOverflow.ellipsis)),
-                            const DropdownMenuItem(value: 'stock_desc', child: Text('Mayor stock', overflow: TextOverflow.ellipsis)),
-                            if (!_modoCliente) const DropdownMenuItem(value: 'comision_desc', child: Text('Mayor comisión', overflow: TextOverflow.ellipsis)),
-                            const DropdownMenuItem(value: 'precio_asc', child: Text('Menor precio', overflow: TextOverflow.ellipsis)),
-                            const DropdownMenuItem(value: 'precio_desc', child: Text('Mayor precio', overflow: TextOverflow.ellipsis)),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setState(() => _orden = v);
-                            _cargar(resetPag: true);
-                          },
-                        ),
-                      ),
-                      if (metas.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        SizedBox(
-                          width: 175,
-                          child: DropdownButtonFormField<String>(
-                            initialValue: metas.any((m) => aTexto(m['clave']) == _precio) ? _precio : aTexto(metas.first['clave']),
-                            isExpanded: true,
-                            isDense: true,
-                            decoration: const InputDecoration(labelText: 'Precio compartir', isDense: true),
-                            items: metas
-                                .map((m) => DropdownMenuItem(
-                                      value: aTexto(m['clave']),
-                                      child: Text(aTexto(m['etiqueta']), overflow: TextOverflow.ellipsis),
-                                    ))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v != null) setState(() => _precio = v);
-                            },
-                          ),
-                        ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    SelectorBuscable<String>(
+                      llave: const Key('s2_tecno_stock'),
+                      compacto: true,
+                      tituloHoja: 'Filtrar stock',
+                      placeholderBusqueda: 'Buscar estado…',
+                      valor: _stock,
+                      opciones: const [
+                        ('con_stock', 'Con stock'),
+                        ('todos', 'Todos'),
+                        ('sin_stock', 'Sin stock'),
                       ],
-                    ],
-                  ),
-                ),
-                if (cat != null && (cat.categorias.isNotEmpty || cat.marcas.isNotEmpty)) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      if (cat.categorias.isNotEmpty)
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: _categoriaId,
-                            isExpanded: true,
-                            isDense: true,
-                            decoration: const InputDecoration(labelText: 'Categoría', isDense: true),
-                            items: [
-                              const DropdownMenuItem(value: '', child: Text('Todas')),
-                              ...cat.categorias.map((c) => DropdownMenuItem(value: '${aInt(c['id'])}', child: Text(aTexto(c['nombre'])))),
-                            ],
-                            onChanged: (v) {
-                              setState(() => _categoriaId = v ?? '');
-                              _cargar(resetPag: true);
-                            },
-                          ),
-                        ),
-                      if (cat.categorias.isNotEmpty && cat.marcas.isNotEmpty) const SizedBox(width: 8),
-                      if (cat.marcas.isNotEmpty)
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: _marcaId,
-                            isExpanded: true,
-                            isDense: true,
-                            decoration: const InputDecoration(labelText: 'Marca', isDense: true),
-                            items: [
-                              const DropdownMenuItem(value: '', child: Text('Todas')),
-                              ...cat.marcas.map((m) => DropdownMenuItem(value: '${aInt(m['id'])}', child: Text(aTexto(m['nombre'])))),
-                            ],
-                            onChanged: (v) {
-                              setState(() => _marcaId = v ?? '');
-                              _cargar(resetPag: true);
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                ],
-                if (!_modoCliente)
-                  Row(
-                    children: [
-                      Checkbox(
-                        value: _soloComision,
-                        onChanged: (v) {
-                          setState(() => _soloComision = v ?? false);
+                      alElegir: (v) {
+                        setState(() => _stock = v);
+                        _cargar(resetPag: true);
+                      },
+                    ),
+                    SelectorBuscable<String>(
+                      llave: const Key('s2_tecno_orden'),
+                      compacto: true,
+                      tituloHoja: 'Ordenar catálogo',
+                      placeholderBusqueda: 'Buscar orden…',
+                      valor: _orden,
+                      opciones: [
+                        ('nombre', 'Nombre A–Z'),
+                        ('stock_desc', 'Mayor stock'),
+                        if (!_modoCliente) ('comision_desc', 'Mayor comisión'),
+                        ('precio_asc', 'Menor precio'),
+                        ('precio_desc', 'Mayor precio'),
+                      ],
+                      alElegir: (v) {
+                        setState(() => _orden = v);
+                        _cargar(resetPag: true);
+                      },
+                    ),
+                    if (metas.isNotEmpty)
+                      SelectorBuscable<String>(
+                        llave: const Key('s2_tecno_precio'),
+                        compacto: true,
+                        tituloHoja: 'Lista de precio para compartir',
+                        placeholderBusqueda: 'Buscar precio…',
+                        valor: metas.any((m) => aTexto(m['clave']) == _precio) ? _precio : aTexto(metas.first['clave']),
+                        opciones: metas.map((m) => (aTexto(m['clave']), 'Compartir: ${aTexto(m['etiqueta'])}')).toList(),
+                        alElegir: (v) => setState(() => _precio = v),
+                      ),
+                    if (cat != null && cat.categorias.isNotEmpty)
+                      SelectorBuscable<String>(
+                        llave: const Key('s2_tecno_categoria'),
+                        compacto: true,
+                        tituloHoja: 'Categoría',
+                        placeholderBusqueda: 'Buscar categoría…',
+                        valor: _categoriaId,
+                        opciones: [
+                          ('', 'Todas las categorías'),
+                          ...cat.categorias.map((c) => ('${aInt(c['id'])}', aTexto(c['nombre']))),
+                        ],
+                        alElegir: (v) {
+                          setState(() => _categoriaId = v);
                           _cargar(resetPag: true);
                         },
                       ),
-                      const Expanded(child: Text('Solo productos con comisión', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600))),
-                      if (cat?.tasaBcv != null)
-                        Text('BCV ${tecnoBs(cat!.tasaBcv!)}', style: TextStyle(fontSize: 11.5, color: pal.gris, fontWeight: FontWeight.w700)),
-                    ],
-                  ),
+                    if (cat != null && cat.marcas.isNotEmpty)
+                      SelectorBuscable<String>(
+                        llave: const Key('s2_tecno_marca'),
+                        compacto: true,
+                        tituloHoja: 'Marca',
+                        placeholderBusqueda: 'Buscar marca…',
+                        valor: _marcaId,
+                        opciones: [
+                          ('', 'Todas las marcas'),
+                          ...cat.marcas.map((m) => ('${aInt(m['id'])}', aTexto(m['nombre']))),
+                        ],
+                        alElegir: (v) {
+                          setState(() => _marcaId = v);
+                          _cargar(resetPag: true);
+                        },
+                      ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (!_modoCliente)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Checkbox(
+                            value: _soloComision,
+                            visualDensity: VisualDensity.compact,
+                            activeColor: tecnoOscuro,
+                            checkColor: tecnoAmarillo,
+                            onChanged: (v) {
+                              setState(() => _soloComision = v ?? false);
+                              _cargar(resetPag: true);
+                            },
+                          ),
+                          const Text('Solo con comisión', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
+                        ],
+                      ),
+                    if (cat != null && (cat.total > 0 || prods.isNotEmpty))
+                      TextButton.icon(
+                        key: const Key('btn_marcar_todos_tecno'),
+                        onPressed: _marcandoTodos ? null : () => _alternarMarcarTodos(cat),
+                        icon: Icon(
+                          prods.isNotEmpty && _seleccion.length >= (cat.total > 0 ? cat.total : prods.length)
+                              ? Icons.check_box_rounded
+                              : Icons.check_box_outline_blank_rounded,
+                          size: 18,
+                          color: tecnoDorado,
+                        ),
+                        label: Text(
+                          _marcandoTodos
+                              ? 'Marcando todos…'
+                              : (prods.isNotEmpty && _seleccion.length >= (cat.total > 0 ? cat.total : prods.length)
+                                  ? 'Desmarcar todos (${cat.total > 0 ? cat.total : prods.length})'
+                                  : 'Marcar todos (${cat.total > 0 ? cat.total : prods.length})'),
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tecnoDoradoTexto),
+                        ),
+                      ),
+                    if (!_modoCliente && cat?.tasaBcv != null)
+                      Text('BCV ${tecnoBs(cat!.tasaBcv!)}', style: TextStyle(fontSize: 11.5, color: pal.gris, fontWeight: FontWeight.w700)),
+                  ],
+                ),
               ],
             ),
           ),

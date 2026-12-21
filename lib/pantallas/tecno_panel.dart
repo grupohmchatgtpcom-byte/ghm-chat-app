@@ -4,6 +4,7 @@ import '../api/api.dart';
 import '../modelos/tecno_panel.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/selector_buscable.dart';
 import '../ui/tecno_ui.dart';
 import 'tecno_catalogo.dart';
 import 'tecno_comisiones.dart';
@@ -134,45 +135,30 @@ class _TecnoPanelPantallaState extends State<TecnoPanelPantalla> {
                               ),
                               if (res.esAdmin && res.vendedores.isNotEmpty) ...[
                                 const SizedBox(height: 10),
-                                DropdownButtonFormField<int?>(
-                                  initialValue: _vendedorId != null && res.vendedores.any((v) => v.id == _vendedorId) ? _vendedorId : null,
-                                  isExpanded: true,
-                                  dropdownColor: tecnoPizarra,
-                                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                                  decoration: InputDecoration(
-                                    filled: true,
-                                    fillColor: Colors.white.withValues(alpha: 0.08),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: BorderSide.none),
-                                  ),
-                                  items: [
-                                    const DropdownMenuItem<int?>(value: null, child: Text('Todos los vendedores TECNOGHM')),
-                                    ...res.vendedores.map((v) => DropdownMenuItem<int?>(value: v.id, child: Text(v.nombre, overflow: TextOverflow.ellipsis))),
+                                SelectorBuscable<int>(
+                                  llave: const Key('s2_panel_vendedor'),
+                                  tituloHoja: 'Vendedor TECNOGHM',
+                                  placeholderBusqueda: 'Buscar vendedor…',
+                                  valor: _vendedorId != null && res.vendedores.any((v) => v.id == _vendedorId) ? _vendedorId! : 0,
+                                  opciones: [
+                                    (0, 'Todos los vendedores TECNOGHM'),
+                                    ...res.vendedores.map((v) => (v.id, v.nombre)),
                                   ],
-                                  onChanged: (val) {
-                                    setState(() => _vendedorId = val);
+                                  alElegir: (val) {
+                                    setState(() => _vendedorId = val == 0 ? null : val);
                                     _cargar();
                                   },
                                 ),
                               ],
                               if (res.periodos.isNotEmpty) ...[
-                                const SizedBox(height: 12),
-                                DropdownButtonFormField<String>(
-                                  initialValue: res.periodos.any((p) => p.hasta == _hasta) ? _hasta : res.periodos.first.hasta,
-                                  isExpanded: true,
-                                  dropdownColor: tecnoPizarra,
-                                  style: const TextStyle(color: Colors.white, fontSize: 13),
-                                  decoration: InputDecoration(
-                                    filled: true,
-                                    fillColor: Colors.white.withValues(alpha: 0.08),
-                                    contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(11), borderSide: BorderSide.none),
-                                  ),
-                                  items: res.periodos
-                                      .map((p) => DropdownMenuItem(value: p.hasta, child: Text(p.etiqueta, overflow: TextOverflow.ellipsis)))
-                                      .toList(),
-                                  onChanged: (v) {
-                                    if (v == null) return;
+                                const SizedBox(height: 10),
+                                SelectorBuscable<String>(
+                                  llave: const Key('s2_panel_cierre'),
+                                  tituloHoja: 'Período de cierre',
+                                  placeholderBusqueda: 'Buscar período…',
+                                  valor: res.periodos.any((p) => p.hasta == _hasta) ? _hasta : res.periodos.first.hasta,
+                                  opciones: res.periodos.map((p) => (p.hasta, p.etiqueta)).toList(),
+                                  alElegir: (v) {
                                     setState(() => _hasta = v);
                                     _cargar();
                                   },

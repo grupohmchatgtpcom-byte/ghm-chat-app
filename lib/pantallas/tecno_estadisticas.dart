@@ -6,6 +6,7 @@ import '../api/api.dart';
 import '../modelos/tecno_panel.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/selector_buscable.dart';
 import '../ui/tecno_ui.dart';
 
 /// Estadísticas personalizadas individuales del vendedor TECNOGHM con comparativa y ranking propios.
@@ -100,62 +101,60 @@ class _TecnoEstadisticasPantallaState extends State<TecnoEstadisticasPantalla> {
                 border: Border.all(color: pal.borde),
               ),
               child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if ((d?.esAdmin ?? false) && (d?.vendedores.isNotEmpty ?? false)) ...[
-                    DropdownButtonFormField<int?>(
-                      initialValue: _vendedorId != null && d!.vendedores.any((v) => v.id == _vendedorId) ? _vendedorId : null,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Vendedor TECNOGHM', isDense: true),
-                      items: [
-                        const DropdownMenuItem<int?>(value: null, child: Text('Todos los vendedores TECNOGHM')),
-                        ...d!.vendedores.map((v) => DropdownMenuItem<int?>(value: v.id, child: Text(v.nombre, overflow: TextOverflow.ellipsis))),
+                    SelectorBuscable<int>(
+                      llave: const Key('s2_est_vendedor'),
+                      tituloHoja: 'Vendedor TECNOGHM',
+                      placeholderBusqueda: 'Buscar vendedor…',
+                      valor: _vendedorId != null && d!.vendedores.any((v) => v.id == _vendedorId) ? _vendedorId! : 0,
+                      opciones: [
+                        (0, 'Todos los vendedores TECNOGHM'),
+                        ...d!.vendedores.map((v) => (v.id, v.nombre)),
                       ],
-                      onChanged: (val) {
-                        setState(() => _vendedorId = val);
+                      alElegir: (val) {
+                        setState(() => _vendedorId = val == 0 ? null : val);
                         _cargar();
                       },
                     ),
                     const SizedBox(height: 10),
                   ],
-                  Row(
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
-                      Expanded(
-                        child: DropdownButtonFormField<String>(
-                          initialValue: _modo,
-                          isExpanded: true,
-                          decoration: const InputDecoration(labelText: 'Período', isDense: true),
-                          items: const [
-                            DropdownMenuItem(value: 'periodo_cierre', child: Text('Período 21–20')),
-                            DropdownMenuItem(value: '7d', child: Text('Últimos 7 días')),
-                            DropdownMenuItem(value: '30d', child: Text('Últimos 30 días')),
-                            DropdownMenuItem(value: 'mes', child: Text('Mes actual')),
-                            DropdownMenuItem(value: 'anio', child: Text('Año actual')),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setState(() => _modo = v);
+                      SelectorBuscable<String>(
+                        llave: const Key('s2_est_modo'),
+                        compacto: true,
+                        tituloHoja: 'Período',
+                        placeholderBusqueda: 'Buscar período…',
+                        valor: _modo,
+                        opciones: const [
+                          ('periodo_cierre', 'Período 21–20'),
+                          ('7d', 'Últimos 7 días'),
+                          ('30d', 'Últimos 30 días'),
+                          ('mes', 'Mes actual'),
+                          ('anio', 'Año actual'),
+                        ],
+                        alElegir: (v) {
+                          setState(() => _modo = v);
+                          _cargar();
+                        },
+                      ),
+                      if (_modo == 'periodo_cierre' && periodos.isNotEmpty)
+                        SelectorBuscable<String>(
+                          llave: const Key('s2_est_cierre'),
+                          compacto: true,
+                          tituloHoja: 'Cierre 21 → 20',
+                          placeholderBusqueda: 'Buscar cierre…',
+                          valor: periodos.any((p) => p.hasta == _hasta) ? _hasta : periodos.first.hasta,
+                          opciones: periodos.map((p) => (p.hasta, p.etiqueta)).toList(),
+                          alElegir: (v) {
+                            setState(() => _hasta = v);
                             _cargar();
                           },
                         ),
-                      ),
-                      if (_modo == 'periodo_cierre' && periodos.isNotEmpty) ...[
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: DropdownButtonFormField<String>(
-                            initialValue: periodos.any((p) => p.hasta == _hasta) ? _hasta : periodos.first.hasta,
-                            isExpanded: true,
-                            decoration: const InputDecoration(labelText: 'Cierre', isDense: true),
-                            items: periodos
-                                .map((p) => DropdownMenuItem(value: p.hasta, child: Text(p.etiqueta, overflow: TextOverflow.ellipsis)))
-                                .toList(),
-                            onChanged: (v) {
-                              if (v == null) return;
-                              setState(() => _hasta = v);
-                              _cargar();
-                            },
-                          ),
-                        ),
-                      ],
                     ],
                   ),
                 ],

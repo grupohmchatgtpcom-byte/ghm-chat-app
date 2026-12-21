@@ -4,6 +4,7 @@ import '../api/api.dart';
 import '../modelos/tecno_panel.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
+import '../ui/selector_buscable.dart';
 import '../ui/tecno_ui.dart';
 
 /// Mis Comisiones TECNOGHM: resumen 21-20, detalle por venta y por producto.
@@ -91,30 +92,29 @@ class _TecnoComisionesPantallaState extends State<TecnoComisionesPantalla> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if ((_datos?.esAdmin ?? false) && (_datos?.vendedores.isNotEmpty ?? false)) ...[
-                      DropdownButtonFormField<int?>(
-                        initialValue: _vendedorId != null && _datos!.vendedores.any((v) => v.id == _vendedorId) ? _vendedorId : null,
-                        isExpanded: true,
-                        decoration: const InputDecoration(labelText: 'Vendedor TECNOGHM', isDense: true),
-                        items: [
-                          const DropdownMenuItem<int?>(value: null, child: Text('Todos los vendedores TECNOGHM')),
-                          ..._datos!.vendedores.map((v) => DropdownMenuItem<int?>(value: v.id, child: Text(v.nombre, overflow: TextOverflow.ellipsis))),
+                      SelectorBuscable<int>(
+                        llave: const Key('s2_comisiones_vendedor'),
+                        tituloHoja: 'Vendedor TECNOGHM',
+                        placeholderBusqueda: 'Buscar vendedor…',
+                        valor: _vendedorId != null && _datos!.vendedores.any((v) => v.id == _vendedorId) ? _vendedorId! : 0,
+                        opciones: [
+                          (0, 'Todos los vendedores TECNOGHM'),
+                          ..._datos!.vendedores.map((v) => (v.id, v.nombre)),
                         ],
-                        onChanged: (val) {
-                          setState(() => _vendedorId = val);
+                        alElegir: (val) {
+                          setState(() => _vendedorId = val == 0 ? null : val);
                           _cargar();
                         },
                       ),
                       const SizedBox(height: 10),
                     ],
-                    DropdownButtonFormField<String>(
-                      initialValue: periodos.any((p) => p.hasta == _hasta) ? _hasta : periodos.first.hasta,
-                      isExpanded: true,
-                      decoration: const InputDecoration(labelText: 'Período de corte 21 → 20', isDense: true),
-                      items: periodos
-                          .map((p) => DropdownMenuItem(value: p.hasta, child: Text(p.etiqueta, overflow: TextOverflow.ellipsis)))
-                          .toList(),
-                      onChanged: (v) {
-                        if (v == null) return;
+                    SelectorBuscable<String>(
+                      llave: const Key('s2_comisiones_cierre'),
+                      tituloHoja: 'Período de corte 21 → 20',
+                      placeholderBusqueda: 'Buscar período…',
+                      valor: periodos.any((p) => p.hasta == _hasta) ? _hasta : periodos.first.hasta,
+                      opciones: periodos.map((p) => (p.hasta, p.etiqueta)).toList(),
+                      alElegir: (v) {
                         setState(() => _hasta = v);
                         _cargar();
                       },

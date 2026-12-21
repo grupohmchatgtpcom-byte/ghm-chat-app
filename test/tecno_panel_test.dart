@@ -149,6 +149,204 @@ void main() {
     expect(find.text('+\$12.50 (1.92%)'), findsNothing);
   });
 
+  testWidgets('TecnoCatalogoPantalla usa SelectorBuscable y permite marcar/desmarcar todos', (tester) async {
+    final mock = MockClient((req) async {
+      if (req.url.path.endsWith('/api/chat/v1/tecno/catalogo')) {
+        return respuestaJson({
+          'ok': true,
+          'productos': [
+            {
+              'id': 501,
+              'product_id': 50,
+              'nombre': 'Inversor Híbrido 5kW',
+              'sku': 'INV-5000',
+              'modelo': 'PRO',
+              'marca': 'EZVIZ',
+              'categoria': 'Cámaras',
+              'imagen': null,
+              'stock': 4,
+              'precio_principal': 650,
+              'tiene_comision': true,
+              'comision_max_usd': 12.5,
+              'precios': [
+                {'clave': 'pm6', 'etiqueta': 'Precio Público', 'precio': 650, 'comision_usd': 12.5, 'comision_pct': 1.92},
+              ],
+            },
+            {
+              'id': 502,
+              'product_id': 51,
+              'nombre': 'UPS 1000VA',
+              'sku': 'UPS-1000',
+              'modelo': 'R1000',
+              'marca': 'CDP',
+              'categoria': 'UPS',
+              'imagen': null,
+              'stock': 6,
+              'precio_principal': 120,
+              'tiene_comision': false,
+              'comision_max_usd': 0,
+              'precios': [
+                {'clave': 'pm6', 'etiqueta': 'Precio Público', 'precio': 120, 'comision_usd': 0, 'comision_pct': 0},
+              ],
+            },
+          ],
+          'paginacion': {'pagina': 1, 'ultima': 1, 'total': 2},
+          'precios_meta': [
+            {'clave': 'pm6', 'etiqueta': 'Precio Público'},
+            {'clave': 'pm7', 'etiqueta': 'Precio Instalador'},
+          ],
+          'marcas': [{'id': 1, 'nombre': 'EZVIZ'}, {'id': 2, 'nombre': 'CDP'}],
+          'categorias': [{'id': 10, 'nombre': 'Cámaras'}, {'id': 11, 'nombre': 'UPS'}],
+          'ubicacion': {'id': 17, 'nombre': 'TECNOGHM'},
+          'tasa_bcv': 50.0,
+        });
+      }
+      return respuestaJson({'ok': true});
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(home: TecnoCatalogoPantalla(api: Api(cliente: mock))),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('s2_tecno_stock')), findsOneWidget);
+    expect(find.byKey(const Key('s2_tecno_orden')), findsOneWidget);
+    expect(find.byKey(const Key('s2_tecno_precio')), findsOneWidget);
+    expect(find.byKey(const Key('s2_tecno_categoria')), findsOneWidget);
+    expect(find.byKey(const Key('s2_tecno_marca')), findsOneWidget);
+    expect(find.text('Marcar todos (2)'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('btn_marcar_todos_tecno')));
+    await tester.pumpAndSettle();
+    expect(find.text('Desmarcar todos (2)'), findsOneWidget);
+    expect(find.text('2 selec.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('btn_marcar_todos_tecno')));
+    await tester.pumpAndSettle();
+    expect(find.text('Marcar todos (2)'), findsOneWidget);
+    expect(find.text('2 selec.'), findsNothing);
+  });
+
+  testWidgets('TecnoCatalogoPantalla marca todos multi-pagina y filtra con SelectorBuscable sin acentos', (tester) async {
+    final consultas = <Map<String, String>>[];
+    final prod1 = {
+      'id': 601,
+      'product_id': 60,
+      'nombre': 'Cámara Exterior WiFi',
+      'sku': 'CAM-1',
+      'modelo': 'C3',
+      'marca': 'HIKVISION',
+      'categoria': 'Cámaras',
+      'imagen': null,
+      'stock': 5,
+      'precio_principal': 80,
+      'tiene_comision': true,
+      'comision_max_usd': 5,
+      'precios': [
+        {'clave': 'pm6', 'etiqueta': 'Precio Público', 'precio': 80, 'comision_usd': 5, 'comision_pct': 6.25},
+      ],
+    };
+    final prod2 = {
+      'id': 602,
+      'product_id': 61,
+      'nombre': 'UPS 1500VA',
+      'sku': 'UPS-1500',
+      'modelo': 'U15',
+      'marca': 'CDP',
+      'categoria': 'UPS',
+      'imagen': null,
+      'stock': 3,
+      'precio_principal': 150,
+      'tiene_comision': false,
+      'comision_max_usd': 0,
+      'precios': [
+        {'clave': 'pm6', 'etiqueta': 'Precio Público', 'precio': 150, 'comision_usd': 0, 'comision_pct': 0},
+      ],
+    };
+    final prod3 = {
+      'id': 603,
+      'product_id': 62,
+      'nombre': 'Router WiFi 6',
+      'sku': 'RTR-6',
+      'modelo': 'AX',
+      'marca': 'HIKVISION',
+      'categoria': 'Redes',
+      'imagen': null,
+      'stock': 8,
+      'precio_principal': 95,
+      'tiene_comision': true,
+      'comision_max_usd': 4,
+      'precios': [
+        {'clave': 'pm6', 'etiqueta': 'Precio Público', 'precio': 95, 'comision_usd': 4, 'comision_pct': 4.21},
+      ],
+    };
+
+    final mock = MockClient((req) async {
+      if (req.url.path.endsWith('/api/chat/v1/tecno/catalogo')) {
+        consultas.add(Map<String, String>.from(req.url.queryParameters));
+        final porPag = req.url.queryParameters['por_pagina'];
+        final marca = req.url.queryParameters['marca_id'];
+        final lista = marca == '469'
+            ? [prod1, prod3]
+            : (porPag == '0' ? [prod1, prod2, prod3] : [prod1, prod2]);
+        return respuestaJson({
+          'ok': true,
+          'productos': lista,
+          'paginacion': {
+            'pagina': 1,
+            'ultima': marca == '469' || porPag == '0' ? 1 : 2,
+            'total': marca == '469' ? 2 : 3,
+          },
+          'precios_meta': [
+            {'clave': 'pm6', 'etiqueta': 'Precio Público'},
+          ],
+          'marcas': [
+            {'id': 469, 'nombre': 'HIKVISION'},
+            {'id': 539, 'nombre': 'CDP'},
+          ],
+          'categorias': [
+            {'id': 10, 'nombre': 'Cámaras de exterior'},
+            {'id': 11, 'nombre': 'UPS'},
+          ],
+          'ubicacion': {'id': 17, 'nombre': 'TECNOGHM'},
+          'tasa_bcv': 50.0,
+        });
+      }
+      return respuestaJson({'ok': true});
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(home: TecnoCatalogoPantalla(api: Api(cliente: mock))),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Marcar todos (3)'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('btn_marcar_todos_tecno')));
+    await tester.pumpAndSettle();
+
+    expect(consultas.any((q) => q['por_pagina'] == '0'), isTrue);
+    expect(find.text('Desmarcar todos (3)'), findsOneWidget);
+    expect(find.text('3 selec.'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('s2_tecno_categoria')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'camaras');
+    await tester.pumpAndSettle();
+    expect(find.text('Cámaras de exterior'), findsOneWidget);
+    await tester.tap(find.text('Cámaras de exterior'));
+    await tester.pumpAndSettle();
+    expect(consultas.any((q) => q['categoria_id'] == '10'), isTrue);
+
+    await tester.tap(find.byKey(const Key('s2_tecno_marca')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'hik');
+    await tester.pumpAndSettle();
+    expect(find.text('HIKVISION'), findsOneWidget);
+    await tester.tap(find.text('HIKVISION'));
+    await tester.pumpAndSettle();
+    expect(consultas.any((q) => q['marca_id'] == '469'), isTrue);
+  });
+
   testWidgets('InicioPantalla oculta Sistema y conserva Dashboard para Vendedor tecno', (tester) async {
     final mock = MockClient((req) async {
       if (req.url.path.endsWith('/ajax/conversaciones')) {
