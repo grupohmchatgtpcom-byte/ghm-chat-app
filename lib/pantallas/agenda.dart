@@ -25,6 +25,42 @@ String formatearHora12hAgenda(String hm) {
   return '$h12:${m.toString().padLeft(2, '0')} $sufijo';
 }
 
+/// Sugiere para HOY el próximo bloque de 15 minutos respecto a [ahora]; para otras fechas mantiene `09:00`.
+String sugerirHoraInicialAgenda({required String fecha, DateTime? ahora}) {
+  final n = ahora ?? DateTime.now();
+  final hoy = _fmtYmd(n);
+  if (fecha.trim() != hoy) return '09:00';
+  final totalMin = n.hour * 60 + n.minute;
+  final proxMin = ((totalMin ~/ 15) + 1) * 15;
+  if (proxMin >= 24 * 60) return '23:59';
+  final hh = (proxMin ~/ 60).toString().padLeft(2, '0');
+  final mm = (proxMin % 60).toString().padLeft(2, '0');
+  return '$hh:$mm';
+}
+
+/// Indica si una actividad única (`repeticion == 'ninguna'`) con alertas activas para HOY tiene una hora que ya pasó.
+bool horaAgendaYaPasoHoy({
+  required String fecha,
+  required String horaInicio,
+  required String repeticion,
+  required Iterable<int> alertas,
+  String tipo = 'evento',
+  DateTime? ahora,
+}) {
+  if (tipo == 'nota' || repeticion != 'ninguna' || alertas.isEmpty) return false;
+  final f = fecha.trim();
+  final hm = horaInicio.trim();
+  if (f.isEmpty || !hm.contains(':')) return false;
+  final n = ahora ?? DateTime.now();
+  if (f != _fmtYmd(n)) return false;
+  final p = hm.split(':');
+  final hh = int.tryParse(p[0]);
+  final mm = p.length > 1 ? int.tryParse(p[1]) : null;
+  if (hh == null || mm == null) return false;
+  final elegida = DateTime(n.year, n.month, n.day, hh, mm);
+  return !elegida.isAfter(n);
+}
+
 const _mesesLargos = <String>[
   'enero',
   'febrero',
@@ -220,7 +256,9 @@ class BotonAgendaMiPanel extends StatelessWidget {
 
 /// Pantalla principal de «Mi agenda» digital: control diario, alertas nativas offline, notas y temas de color.
 class AgendaPantalla extends StatefulWidget {
-  const AgendaPantalla({super.key});
+  const AgendaPantalla({super.key, this.entradaInicialId});
+
+  final int? entradaInicialId;
 
   @override
   State<AgendaPantalla> createState() => _AgendaPantallaState();
@@ -247,6 +285,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
   bool _cargando = false;
   bool _modoOffline = false;
   String _guardadoOfflineEn = '';
+  bool _abrioEntradaInicial = false;
   Timer? _relojTimer;
 
   int get _uid => context.read<AppEstado>().arranque?.usuarioId ?? 0;
@@ -274,7 +313,24 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
     final localPkg = await AgendaOffline.instancia.leerPaquete(uid);
     if (!mounted) return;
     _aplicarPaquete(localPkg, aplicarVistaInicial: true);
+    _intentarAbrirEntradaInicial();
     await _refrescar();
+    _intentarAbrirEntradaInicial();
+  }
+
+  void _intentarAbrirEntradaInicial() {
+    if (_abrioEntradaInicial || !mounted) return;
+    final idBuscado = widget.entradaInicialId ?? 0;
+    if (idBuscado <= 0) return;
+    final encontrada = _entradas.where((e) => e.id == idBuscado).firstOrNull;
+    if (encontrada == null) return;
+    _abrioEntradaInicial = true;
+    if ((encontrada.fecha ?? '').isNotEmpty) {
+      setState(() => _fechaActiva = encontrada.fecha!);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_abrirDetalle(encontrada));
+    });
   }
 
   void _aplicarPaquete(Map<String, dynamic> pkg, {bool aplicarVistaInicial = false}) {
@@ -2845,14 +2901,20 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
   late String _tipo = widget.entrada?.tipo ?? widget.tipoDefecto;
   late String _color = widget.entrada?.color ?? 'terracota';
   late String _fecha = widget.entrada?.fecha ?? (_tipo == 'nota' ? '' : widget.fechaDefecto);
-  late String _horaInicio = widget.entrada?.horaInicio ?? (_tipo == 'nota' ? '' : '09:00');
+  late String _horaInicio =
+      widget.entrada?.horaInicio ?? (_tipo == 'nota' ? '' : sugerirHoraInicialAgenda(fecha: _fecha));
   late String _horaFin = widget.entrada?.horaFin ?? '';
   late String _repeticion = widget.entrada?.repeticion ?? 'ninguna';
   late bool _fijada = widget.entrada?.fijada ?? (_tipo == 'nota');
+  bool _alertasEditadasManual = false;
+  bool _probandoAlarma = false;
+  Timer? _timerUiPrueba;
   late final Set<int> _alertas = {
     ...(widget.entrada != null
         ? widget.entrada!.alertas
-        : (_tipo == 'nota' ? const <int>[] : <int>[widget.alertaDefectoMin])),
+        : (_tipo == 'nota'
+            ? const <int>[]
+            : (_tipo == 'recordatorio' ? const <int>[0] : <int>[widget.alertaDefectoMin]))),
   };
   late final List<SubtareaAgenda> _subtareas = [
     for (final s in widget.entrada?.subtareas ?? const <SubtareaAgenda>[])
@@ -2871,12 +2933,34 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
 
   @override
   void dispose() {
+    _timerUiPrueba?.cancel();
+    if (_probandoAlarma) {
+      unawaited(AlarmasAgenda.detenerPrueba());
+    }
     _tituloCtrl.dispose();
     _descCtrl.dispose();
     _ubicCtrl.dispose();
     _nuevaStCtrl.dispose();
     _buscarCompCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _probarAlarma() async {
+    HapticFeedback.selectionClick();
+    if (_probandoAlarma) {
+      _timerUiPrueba?.cancel();
+      await AlarmasAgenda.detenerPrueba();
+      if (mounted) setState(() => _probandoAlarma = false);
+      return;
+    }
+    setState(() => _probandoAlarma = true);
+    await AlarmasAgenda.probarTimbre(duracion: const Duration(seconds: 4));
+    if (!mounted) return;
+    avisoCorto(context, '🔔 Sonando prueba de alarma…');
+    _timerUiPrueba?.cancel();
+    _timerUiPrueba = Timer(const Duration(seconds: 4), () {
+      if (mounted) setState(() => _probandoAlarma = false);
+    });
   }
 
   Future<void> _elegirFecha() async {
@@ -2888,7 +2972,24 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
       lastDate: DateTime(2100),
     );
     if (elegida != null && mounted) {
-      setState(() => _fecha = _fmtYmd(elegida));
+      final nuevaFecha = _fmtYmd(elegida);
+      setState(() {
+        final eraOtraFecha = _fecha != AgendaOffline.hoyIso();
+        _fecha = nuevaFecha;
+        if (widget.entrada == null &&
+            eraOtraFecha &&
+            nuevaFecha == AgendaOffline.hoyIso() &&
+            _horaInicio == '09:00' &&
+            horaAgendaYaPasoHoy(
+              fecha: _fecha,
+              horaInicio: _horaInicio,
+              repeticion: _repeticion,
+              alertas: const [0],
+              tipo: _tipo,
+            )) {
+          _horaInicio = sugerirHoraInicialAgenda(fecha: nuevaFecha);
+        }
+      });
     }
   }
 
@@ -2952,7 +3053,59 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
       avisoCorto(context, 'Escribe un título para tu agenda.', mal: true);
       return;
     }
+    if (horaAgendaYaPasoHoy(
+      fecha: _fecha,
+      horaInicio: _horaInicio,
+      repeticion: _repeticion,
+      alertas: _alertas,
+      tipo: _tipo,
+    )) {
+      final horaLegible = formatearHora12hAgenda(_horaInicio);
+      final decision = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: widget.tema.superficie,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          title: Text(
+            'La hora elegida ya pasó hoy',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900, color: widget.tema.tinta),
+          ),
+          content: Text(
+            'Elegiste $horaLegible de hoy, así que la alarma ya no sonará. ¿Deseas pasarla a mañana a las $horaLegible para que sí te avise?',
+            style: TextStyle(fontSize: 14, height: 1.4, color: widget.tema.tinta2),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: Text('Cancelar', style: TextStyle(color: widget.tema.tinta2, fontWeight: FontWeight.w700)),
+            ),
+            TextButton(
+              key: const ValueKey('agenda_dlg_guardar_hoy'),
+              onPressed: () => Navigator.of(ctx).pop('hoy'),
+              child: Text('Guardar hoy', style: TextStyle(color: widget.tema.tinta, fontWeight: FontWeight.w700)),
+            ),
+            FilledButton(
+              key: const ValueKey('agenda_dlg_pasar_manana'),
+              style: FilledButton.styleFrom(
+                backgroundColor: widget.tema.acento,
+                foregroundColor: widget.tema.acentoTinta,
+              ),
+              onPressed: () => Navigator.of(ctx).pop('manana'),
+              child: const Text('Pasar a mañana', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      );
+      if (decision == null || !mounted) return;
+      if (decision == 'manana') {
+        setState(() => _fecha = _sumarDias(_fecha, 1));
+      }
+    }
     setState(() => _guardando = true);
+    if (_tipo != 'nota' && _alertas.isNotEmpty) {
+      await AlarmasAgenda.solicitarPermisos();
+    }
+    if (!mounted) return;
     final app = context.read<AppEstado>();
     final uid = app.arranque?.usuarioId ?? 0;
     try {
@@ -3048,9 +3201,13 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    widget.entrada == null ? 'Nueva actividad' : 'Editar actividad',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.tinta),
+                  Expanded(
+                    child: Text(
+                      widget.entrada == null ? 'Nueva actividad' : 'Editar actividad',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, color: t.tinta),
+                    ),
                   ),
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(false),
@@ -3084,7 +3241,23 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
                           ? null
                           : (_) => setState(() {
                                 _tipo = tp.$1;
-                                if (_tipo != 'nota' && _fecha.isEmpty) _fecha = widget.fechaDefecto;
+                                if (_tipo != 'nota') {
+                                  if (_fecha.isEmpty) {
+                                    _fecha = widget.fechaDefecto.isNotEmpty
+                                        ? widget.fechaDefecto
+                                        : AgendaOffline.hoyIso();
+                                  }
+                                  if (_horaInicio.isEmpty) {
+                                    _horaInicio = sugerirHoraInicialAgenda(fecha: _fecha);
+                                  }
+                                  if (widget.entrada == null && !_alertasEditadasManual) {
+                                    _alertas
+                                      ..clear()
+                                      ..add(_tipo == 'recordatorio' ? 0 : widget.alertaDefectoMin);
+                                  } else if (_tipo == 'recordatorio' && _alertas.isEmpty) {
+                                    _alertas.add(0);
+                                  }
+                                }
                               }),
                     ),
                 ],
@@ -3159,6 +3332,68 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
                   ],
                 ),
               ],
+              if (!soloLecturaRaiz &&
+                  horaAgendaYaPasoHoy(
+                    fecha: _fecha,
+                    horaInicio: _horaInicio,
+                    repeticion: _repeticion,
+                    alertas: _alertas,
+                    tipo: _tipo,
+                  )) ...[
+                const SizedBox(height: 10),
+                Container(
+                  key: const ValueKey('agenda_aviso_hora_pasada'),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: t.esOscuro ? const Color(0x33F59E0B) : const Color(0xFFFFFBEB),
+                    borderRadius: BorderRadius.circular(13),
+                    border: Border.all(
+                      color: t.esOscuro ? const Color(0xFFF59E0B) : const Color(0xFFFCD34D),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 20,
+                        color: t.esOscuro ? const Color(0xFFFBBF24) : const Color(0xFFB45309),
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          'Las ${formatearHora12hAgenda(_horaInicio)} ya pasaron hoy: la alarma no sonará si queda en hoy.',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.3,
+                            fontWeight: FontWeight.w700,
+                            color: t.esOscuro ? const Color(0xFFFEF3C7) : const Color(0xFF92400E),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      TextButton(
+                        key: const ValueKey('agenda_btn_pasar_manana'),
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _fecha = _sumarDias(_fecha, 1));
+                        },
+                        style: TextButton.styleFrom(
+                          backgroundColor: t.esOscuro ? const Color(0xFFF59E0B) : const Color(0xFFD97706),
+                          foregroundColor: t.esOscuro ? const Color(0xFF111318) : Colors.white,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          minimumSize: const Size(0, 34),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        ),
+                        child: const Text(
+                          'Pasar a mañana',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               Text('Color de tarjeta', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: t.tinta2)),
               const SizedBox(height: 6),
@@ -3202,18 +3437,35 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
                       (1440, '1 día antes'),
                     ])
                       FilterChip(
+                        key: ValueKey('agenda_alerta_chip_${al.$1}'),
                         label: Text(al.$2),
                         selected: _alertas.contains(al.$1),
                         selectedColor: t.acentoSuave,
                         onSelected: soloLecturaRaiz
                             ? null
                             : (v) => setState(() {
+                                  _alertasEditadasManual = true;
                                   if (v) {
                                     _alertas.add(al.$1);
                                   } else {
                                     _alertas.remove(al.$1);
                                   }
                                 }),
+                      ),
+                    if (!soloLecturaRaiz)
+                      ActionChip(
+                        key: const ValueKey('agenda_btn_probar_alarma'),
+                        backgroundColor: _probandoAlarma ? t.acentoSuave : t.fondo,
+                        side: BorderSide(color: _probandoAlarma ? t.acento : t.borde),
+                        label: Text(
+                          _probandoAlarma ? '⏹️ Detener prueba' : '🔊 Probar alarma',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                            color: _probandoAlarma ? (t.esOscuro ? t.tinta : t.acento) : t.tinta,
+                          ),
+                        ),
+                        onPressed: _probarAlarma,
                       ),
                   ],
                 ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -463,15 +464,78 @@ class AlarmasAgenda {
   AlarmasAgenda._();
 
   static final _plugin = FlutterLocalNotificationsPlugin();
+  static const canalId = 'agenda_alarmas_v2';
+  static const canalNombre = 'Alarmas de Mi Agenda';
+  static const canalDescripcion = 'Alarmas sonoras y recordatorios programados en tu agenda personal';
   static const _baseId = 1 << 25; // Rango reservado para Agenda (33554432..33554500), lejos de chats y rutas.
   static const _maxProgramadas = 48;
+  static const _idPrueba = _baseId + _maxProgramadas + 1;
   static bool _tzListo = false;
+  static Timer? _timerPrueba;
 
   @visibleForTesting
   static bool desactivarEnPruebas = false;
 
   @visibleForTesting
   static int ultimaCantidadProgramada = 0;
+
+  @visibleForTesting
+  static int permisosSolicitados = 0;
+
+  @visibleForTesting
+  static int pruebasDisparadas = 0;
+
+  static AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+  /// Clave canónica `<entradaId>_<YYYY-MM-DD>_<HH:MM>_<offsetMin>` idéntica a la del backend/FCM.
+  static String armarClaveAlarma({
+    required int entradaId,
+    required String fecha,
+    required String horaInicio,
+    required int offsetMin,
+  }) {
+    final p = horaInicio.trim().split(':');
+    final hh = (p.isNotEmpty ? (int.tryParse(p[0]) ?? 0) : 0).toString().padLeft(2, '0');
+    final mm = (p.length > 1 ? (int.tryParse(p[1]) ?? 0) : 0).toString().padLeft(2, '0');
+    return '${entradaId}_${fecha.trim()}_$hh:${mm}_$offsetMin';
+  }
+
+  /// Configuración nativa de notificación sonora continua tipo despertador (`FLAG_INSISTENT` + `timbre_ruta`).
+  static AndroidNotificationDetails detallesAlarmaAndroid({
+    int timeoutMs = 90000,
+    String? textoLargo,
+    List<AndroidNotificationAction>? acciones,
+  }) =>
+      AndroidNotificationDetails(
+        canalId,
+        canalNombre,
+        channelDescription: canalDescripcion,
+        importance: Importance.max,
+        priority: Priority.max,
+        category: AndroidNotificationCategory.alarm,
+        sound: const RawResourceAndroidNotificationSound('timbre_ruta'),
+        audioAttributesUsage: AudioAttributesUsage.alarm,
+        additionalFlags: Int32List.fromList(const [4]), // FLAG_INSISTENT: repite el timbre hasta atenderla
+        fullScreenIntent: true,
+        timeoutAfter: timeoutMs,
+        enableVibration: true,
+        vibrationPattern: Int64List.fromList(const [0, 500, 200, 500, 200, 700]),
+        playSound: true,
+        visibility: NotificationVisibility.public,
+        icon: 'ic_notificacion',
+        color: const Color(0xFFC85A32),
+        styleInformation: textoLargo != null && textoLargo.isNotEmpty ? BigTextStyleInformation(textoLargo) : null,
+        actions: acciones ??
+            const [
+              AndroidNotificationAction(
+                'apagar_agenda',
+                '🔕 Apagar / Ver',
+                showsUserInterface: true,
+                cancelNotification: true,
+              ),
+            ],
+      );
 
   static void _asegurarTz() {
     if (_tzListo) return;
@@ -481,6 +545,63 @@ class AlarmasAgenda {
       tz.setLocalLocation(tz.getLocation('America/Caracas'));
     } catch (_) {}
     _tzListo = true;
+  }
+
+  /// Solicita permisos de notificaciones y de alarmas exactas en Android al guardar una actividad con alertas.
+  static Future<void> solicitarPermisos() async {
+    permisosSolicitados++;
+    if (desactivarEnPruebas || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      final android = _android;
+      if (android == null) return;
+      await android.requestNotificationsPermission();
+      final puedeExactas = await android.canScheduleExactNotifications();
+      if (puedeExactas == false) {
+        await android.requestExactAlarmsPermission();
+      }
+    } catch (_) {}
+  }
+
+  /// Dispara una prueba corta (~4 s) del timbre real de alarma en el canal `agenda_alarmas_v2`.
+  static Future<void> probarTimbre({Duration duracion = const Duration(seconds: 4)}) async {
+    pruebasDisparadas++;
+    if (desactivarEnPruebas || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    await solicitarPermisos();
+    await detenerPrueba();
+    try {
+      await _plugin.show(
+        id: _idPrueba,
+        title: '🔊 Prueba de alarma · Mi agenda',
+        body: 'Así sonarán tus alertas puntuales aunque tengas la pantalla apagada.',
+        payload: jsonEncode({'agenda_id': 0, 'prueba': 1}),
+        notificationDetails: NotificationDetails(
+          android: detallesAlarmaAndroid(
+            timeoutMs: duracion.inMilliseconds,
+            acciones: const [
+              AndroidNotificationAction(
+                'detener_prueba_agenda',
+                '🔕 Detener',
+                showsUserInterface: false,
+                cancelNotification: true,
+              ),
+            ],
+          ),
+        ),
+      );
+      _timerPrueba = Timer(duracion, () {
+        unawaited(detenerPrueba());
+      });
+    } catch (_) {}
+  }
+
+  /// Detiene de inmediato la alarma de prueba si está sonando.
+  static Future<void> detenerPrueba() async {
+    _timerPrueba?.cancel();
+    _timerPrueba = null;
+    if (desactivarEnPruebas || kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _plugin.cancel(id: _idPrueba);
+    } catch (_) {}
   }
 
   static Future<void> cancelarTodas() async {
@@ -496,7 +617,7 @@ class AlarmasAgenda {
   /// Reprograma las próximas [_maxProgramadas] alertas pendientes del usuario en el reloj del sistema Android.
   static Future<void> reprogramar(List<EntradaAgenda> entradas) async {
     final ahora = DateTime.now();
-    final candidatos = <({DateTime disparo, EntradaAgenda entrada, int offsetMin})>[];
+    final candidatos = <({DateTime disparo, String fechaOcurrencia, EntradaAgenda entrada, int offsetMin})>[];
 
     for (final e in entradas) {
       if (e.completada || e.alertas.isEmpty || (e.horaInicio ?? '').isEmpty || (e.fecha ?? '').isEmpty) {
@@ -525,11 +646,13 @@ class AlarmasAgenda {
         }
       }
       if (baseEvento == null) continue;
+      final fechaOcc =
+          '${baseEvento.year}-${'${baseEvento.month}'.padLeft(2, '0')}-${'${baseEvento.day}'.padLeft(2, '0')}';
 
       for (final minAntes in e.alertas) {
         final disparo = baseEvento.subtract(Duration(minutes: minAntes));
         if (disparo.isAfter(ahora.add(const Duration(seconds: 5)))) {
-          candidatos.add((disparo: disparo, entrada: e, offsetMin: minAntes));
+          candidatos.add((disparo: disparo, fechaOcurrencia: fechaOcc, entrada: e, offsetMin: minAntes));
         }
       }
     }
@@ -544,44 +667,55 @@ class AlarmasAgenda {
     await cancelarTodas();
     ultimaCantidadProgramada = elegidos.length;
 
-    const detalles = NotificationDetails(
-      android: AndroidNotificationDetails(
-        'agenda_alertas',
-        'Alertas de Mi Agenda',
-        channelDescription: 'Recordatorios, alarmas y reuniones programadas en tu agenda personal',
-        importance: Importance.max,
-        priority: Priority.high,
-        category: AndroidNotificationCategory.reminder,
-        enableVibration: true,
-        playSound: true,
-        icon: 'ic_notificacion',
-        color: Color(0xFFC85A32),
-      ),
-    );
-
     for (var i = 0; i < elegidos.length; i++) {
       final item = elegidos[i];
       final d = item.disparo;
       final tzFecha = tz.TZDateTime(tz.local, d.year, d.month, d.day, d.hour, d.minute);
       final cuandoTxt = item.offsetMin == 0
-          ? 'Ahora · ${item.entrada.horaInicio}'
+          ? 'Es la hora · ${item.entrada.horaInicio}'
           : 'En ${item.offsetMin} min · ${item.entrada.horaInicio}';
       final cuerpo = [
         cuandoTxt,
         if (item.entrada.ubicacion.isNotEmpty) item.entrada.ubicacion,
+        if (item.entrada.descripcion.isNotEmpty) item.entrada.descripcion,
       ].join(' · ');
+      final claveAlarma = armarClaveAlarma(
+        entradaId: item.entrada.id,
+        fecha: item.fechaOcurrencia,
+        horaInicio: item.entrada.horaInicio!,
+        offsetMin: item.offsetMin,
+      );
+      final payloadJson = jsonEncode({
+        'agenda_id': item.entrada.id,
+        'clave_alarma': claveAlarma,
+      });
+      final detalles = NotificationDetails(
+        android: detallesAlarmaAndroid(textoLargo: cuerpo),
+      );
 
       try {
         await _plugin.zonedSchedule(
           id: _baseId + i,
-          title: '🔔 ${item.entrada.titulo}',
+          title: '⏰ ${item.entrada.titulo}',
           body: cuerpo,
           scheduledDate: tzFecha,
           notificationDetails: detalles,
-          androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          payload: jsonEncode({'agenda_id': item.entrada.id}),
+          androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+          payload: payloadJson,
         );
-      } catch (_) {}
+      } catch (_) {
+        try {
+          await _plugin.zonedSchedule(
+            id: _baseId + i,
+            title: '⏰ ${item.entrada.titulo}',
+            body: cuerpo,
+            scheduledDate: tzFecha,
+            notificationDetails: detalles,
+            androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+            payload: payloadJson,
+          );
+        } catch (_) {}
+      }
     }
   }
 }
@@ -1179,5 +1313,7 @@ class AgendaOffline {
     instancia._dirResuelto = null;
     carpetaDePrueba = null;
     AlarmasAgenda.ultimaCantidadProgramada = 0;
+    AlarmasAgenda.permisosSolicitados = 0;
+    AlarmasAgenda.pruebasDisparadas = 0;
   }
 }

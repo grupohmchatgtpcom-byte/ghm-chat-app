@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui' show Color, DartPluginRegistrant;
 
 import 'package:flutter/foundation.dart';
@@ -6,6 +8,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 
 import '../modelos/util.dart';
+import 'agenda_offline.dart';
 import 'api.dart';
 import 'sesion.dart';
 import 'tonos.dart';
@@ -98,6 +101,132 @@ class RutaRetirada {
   final String texto;
 }
 
+/// Push FCM `agenda_alarma` enviado por el cron `agenda:vigilar` del servidor cuando llega la hora de una actividad.
+@immutable
+class AlarmaDeAgenda {
+  const AlarmaDeAgenda({
+    required this.agendaId,
+    required this.claveAlarma,
+    required this.titulo,
+    required this.cuerpo,
+  });
+
+  factory AlarmaDeAgenda.desde(Map<String, dynamic> d) {
+    final titulo = aTexto(d['titulo']).trim();
+    final cuerpo = aTexto(d['cuerpo']).trim();
+    return AlarmaDeAgenda(
+      agendaId: aInt(d['agenda_id']),
+      claveAlarma: aTexto(d['clave_alarma']).trim(),
+      titulo: titulo.isEmpty ? '⏰ Alerta de Mi agenda' : titulo,
+      cuerpo: cuerpo.isEmpty ? 'Tienes una actividad programada ahora.' : cuerpo,
+    );
+  }
+
+  final int agendaId;
+  final String claveAlarma;
+  final String titulo;
+  final String cuerpo;
+}
+
+/// Deduplicador ligero entre alarmas locales (`zonedSchedule`) y pushes FCM (`agenda_alarma`) en el mismo minuto.
+/// Comparte estado en disco temporal entre el isolate principal y el isolate en segundo plano de FCM.
+class RegistroAlarmasAgenda {
+  RegistroAlarmasAgenda._();
+
+  static const _ventanaDup = Duration(seconds: 120);
+  static final Map<String, DateTime> _vistasMem = {};
+
+  @visibleForTesting
+  static File? archivoDePrueba;
+
+  static File _archivoCompartido() =>
+      archivoDePrueba ?? File('${Directory.systemTemp.path}/ghm_agenda_alarmas_vistas.json');
+
+  /// Indica si [claveAlarma] (o la misma actividad [agendaId]) ya está sonando en la bandeja o sonó en este minuto.
+  static bool yaSonoReciente({
+    required String claveAlarma,
+    int agendaId = 0,
+    Iterable<String?> payloadsActivos = const [],
+    DateTime? ahora,
+  }) {
+    final ref = ahora ?? DateTime.now();
+    for (final raw in payloadsActivos) {
+      final c = leerCarga(raw);
+      if (aInt(c['prueba']) == 1) continue;
+      final claveAct = aTexto(c['clave_alarma']).trim();
+      if (claveAlarma.isNotEmpty && claveAct.isNotEmpty && claveAct == claveAlarma) {
+        return true;
+      }
+      if (agendaId > 0 && aInt(c['agenda_id']) == agendaId && (claveAlarma.isEmpty || claveAct.isEmpty)) {
+        return true;
+      }
+    }
+    if (claveAlarma.isEmpty) return false;
+
+    final memTs = _vistasMem[claveAlarma];
+    if (memTs != null && ref.difference(memTs).abs() <= _ventanaDup) {
+      return true;
+    }
+
+    final mapaDisco = _leerMapaDisco(ref);
+    final discoMs = mapaDisco[claveAlarma];
+    if (discoMs != null) {
+      final dt = DateTime.fromMillisecondsSinceEpoch(discoMs);
+      if (ref.difference(dt).abs() <= _ventanaDup) {
+        _vistasMem[claveAlarma] = dt;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /// Registra que [claveAlarma] ya sonó o fue atendida para no volver a dispararla si llega el push en el mismo minuto.
+  static void registrar(String claveAlarma, {DateTime? ahora}) {
+    final limpia = claveAlarma.trim();
+    if (limpia.isEmpty) return;
+    final ref = ahora ?? DateTime.now();
+    _vistasMem.removeWhere((_, dt) => ref.difference(dt).abs() > _ventanaDup);
+    _vistasMem[limpia] = ref;
+
+    final mapa = _leerMapaDisco(ref);
+    mapa[limpia] = ref.millisecondsSinceEpoch;
+    try {
+      _archivoCompartido().writeAsStringSync(jsonEncode(mapa), flush: true);
+    } catch (_) {}
+  }
+
+  static Map<String, int> _leerMapaDisco(DateTime ref) {
+    final out = <String, int>{};
+    try {
+      final f = _archivoCompartido();
+      if (!f.existsSync()) return out;
+      final dec = jsonDecode(f.readAsStringSync());
+      if (dec is Map) {
+        dec.forEach((k, v) {
+          final ms = aInt(v);
+          if (k is String && ms > 0) {
+            final dt = DateTime.fromMillisecondsSinceEpoch(ms);
+            if (ref.difference(dt).abs() <= _ventanaDup) {
+              out[k] = ms;
+            }
+          }
+        });
+      }
+    } catch (_) {}
+    return out;
+  }
+
+  @visibleForTesting
+  static void limpiarParaPruebas() {
+    _vistasMem.clear();
+    try {
+      final f = _archivoCompartido();
+      if (f.existsSync()) f.deleteSync();
+    } catch (_) {}
+    archivoDePrueba = null;
+  }
+}
+
 /// Los mensajes del aviso de un chat con el nuevo al final: como mucho [maximo] (los más viejos se caen, como en
 /// WhatsApp; el número del paquete los sigue contando).
 List<LineaDeAviso> conElNuevo(List<LineaDeAviso> antes, LineaDeAviso nuevo, {int maximo = 7}) {
@@ -165,6 +294,9 @@ class BandejaAvisos {
 
   /// El aviso de una ruta que se le pasó a otro chofer: este id más el de la ruta, aparte del de su llamada.
   static const idRutaRetirada = 1 << 28;
+
+  /// Las alarmas push de «Mi agenda» (`agenda_alarma`): rango propio separado de chats, rutas y alarmas locales (`1 << 25`).
+  static const idAgendaAlarma = 1 << 29;
   static const _azul = Color(0xFF00286A);
 
   /// El dueño del teléfono, en el estilo «mensajes» de Android.
@@ -224,6 +356,78 @@ class BandejaAvisos {
     } catch (_) {
       return 0;
     }
+  }
+
+  /// La alarma de «Mi agenda» que abrió la app (con la app cerrada del todo). 0 si no fue eso.
+  static Future<int> agendaLanzada() async {
+    try {
+      final d = await _plugin.getNotificationAppLaunchDetails();
+      if (d == null || !d.didNotificationLaunchApp) return 0;
+      final carga = leerCarga(d.notificationResponse?.payload);
+      if (!carga.containsKey('agenda_id') && aTexto(carga['clave_alarma']).isEmpty) return 0;
+      if (aInt(carga['prueba']) == 1) return 0;
+      final id = aInt(carga['agenda_id']);
+      final clave = aTexto(carga['clave_alarma']);
+      if (clave.isNotEmpty) RegistroAlarmasAgenda.registrar(clave);
+      unawaited(_reconocerAlarmaAgenda(id, clave));
+      return id > 0 ? id : 1;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  static int _notifIdDeAgenda(int agendaId, String claveAlarma) =>
+      idAgendaAlarma + (agendaId > 0 ? (agendaId % 100000) : (claveAlarma.hashCode.abs() % 100000));
+
+  /// Push FCM `agenda_alarma`: suena continuo en `agenda_alarmas_v2` con `timbre_ruta` y `FLAG_INSISTENT` salvo que la
+  /// alarma local offline de esa misma `clave_alarma` ya esté activa o acabe de sonar en ese minuto.
+  static Future<void> _sonarAlarmaAgenda(Map<String, dynamic> datos) async {
+    final al = AlarmaDeAgenda.desde(datos);
+    try {
+      await preparar();
+      final activas = await _plugin.getActiveNotifications();
+      if (RegistroAlarmasAgenda.yaSonoReciente(
+        claveAlarma: al.claveAlarma,
+        agendaId: al.agendaId,
+        payloadsActivos: activas.map((n) => n.payload),
+      )) {
+        return;
+      }
+      if (al.claveAlarma.isNotEmpty) {
+        RegistroAlarmasAgenda.registrar(al.claveAlarma);
+      }
+      await _plugin.show(
+        id: _notifIdDeAgenda(al.agendaId, al.claveAlarma),
+        title: al.titulo,
+        body: al.cuerpo,
+        payload: jsonEncode({
+          'agenda_id': al.agendaId,
+          'clave_alarma': al.claveAlarma,
+        }),
+        notificationDetails: NotificationDetails(
+          android: AlarmasAgenda.detallesAlarmaAndroid(
+            timeoutMs: 90000,
+            textoLargo: al.cuerpo,
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Avisos: no se pudo sonar la alarma de agenda: $e');
+    }
+  }
+
+  /// Sincroniza el apagado de la alarma con el servidor para que la web también deje de sonar si está abierta.
+  static Future<void> _reconocerAlarmaAgenda(int agendaId, String claveAlarma) async {
+    if (agendaId <= 0 && claveAlarma.isEmpty) return;
+    final api = await _api();
+    if (api == null) return;
+    try {
+      await api.postJson('/mi-panel/agenda/alertas-reconocer', {
+        if (claveAlarma.isNotEmpty) 'clave': claveAlarma,
+        if (agendaId > 0) 'entrada_id': agendaId,
+        'posponer_min': 0,
+      });
+    } catch (_) {}
   }
 
   /// La ruta nueva, como una llamada: suena con el volumen del timbre y sin parar (`FLAG_INSISTENT`) hasta atenderla o
@@ -315,6 +519,9 @@ class BandejaAvisos {
         return;
       case 'ruta_retirada':
         await _retirarRuta(datos);
+        return;
+      case 'agenda_alarma':
+        await _sonarAlarmaAgenda(datos);
         return;
     }
     final a = AvisoDeMensaje.desde(datos);
@@ -472,8 +679,19 @@ class BandejaAvisos {
   /// Un aviso tocado o uno de sus botones, en la app o con ella cerrada.
   static Future<void> atender(NotificationResponse r) async {
     final carga = leerCarga(r.payload);
-    if (carga.containsKey('agenda_id')) {
-      _alAgenda?.call(aInt(carga['agenda_id']));
+    if (carga.containsKey('agenda_id') || aTexto(carga['clave_alarma']).isNotEmpty) {
+      if (aInt(carga['prueba']) == 1 || r.actionId == 'detener_prueba_agenda') {
+        await AlarmasAgenda.detenerPrueba();
+        return;
+      }
+      final agendaId = aInt(carga['agenda_id']);
+      final clave = aTexto(carga['clave_alarma']);
+      if (clave.isNotEmpty) RegistroAlarmasAgenda.registrar(clave);
+      try {
+        await _plugin.cancel(id: _notifIdDeAgenda(agendaId, clave));
+      } catch (_) {}
+      unawaited(_reconocerAlarmaAgenda(agendaId, clave));
+      _alAgenda?.call(agendaId);
       return;
     }
     final ruta = aInt(carga['ruta']);
