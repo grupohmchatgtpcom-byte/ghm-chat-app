@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.0.0",
+    "build": 126,
+    "fecha": "2026-12-21",
+    "novedades": [
+      {
+        "emoji": "⏰",
+        "titulo": "Alarmas continuas v2 y notificaciones de Agenda",
+        "texto": "Alarmas continuas mejoradas para tus eventos de Agenda, alertas push que abren directo la entrada correspondiente y selección de hora más rápida en el formulario."
+      },
+      {
+        "emoji": "🔍",
+        "titulo": "Filtros buscables y «Marcar todos» en Catálogo TECNOGHM",
+        "texto": "Todos los filtros y selectores de las pantallas TECNOGHM ahora permiten búsqueda instantánea, y el catálogo suma «Marcar todos» multipágina para compartir o publicar en el chat más rápido."
+      }
+    ]
+  },
+  {
     "version": "0.9.99",
     "build": 125,
     "fecha": "2026-12-19",
