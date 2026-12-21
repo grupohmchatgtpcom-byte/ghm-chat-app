@@ -5917,24 +5917,27 @@ class _ModalBuscarNotebookState extends State<_ModalBuscarNotebook> {
                                 ),
                               ),
                               for (final h in hits)
-                                ListTile(
-                                  key: ValueKey('nb_search_hit_${h.idx}'),
-                                  dense: true,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                                  title: Text(
-                                    'Página ${h.idx + 1} · ${h.titulo}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(fontWeight: FontWeight.w800, color: t.tinta),
+                                Material(
+                                  type: MaterialType.transparency,
+                                  child: ListTile(
+                                    key: ValueKey('nb_search_hit_${h.idx}'),
+                                    dense: true,
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                                    title: Text(
+                                      'Página ${h.idx + 1} · ${h.titulo}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(fontWeight: FontWeight.w800, color: t.tinta),
+                                    ),
+                                    subtitle: Text(
+                                      '…${h.fragmento}…',
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(color: t.tinta2),
+                                    ),
+                                    trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
+                                    onTap: () => Navigator.pop(context, h.idx),
                                   ),
-                                  subtitle: Text(
-                                    '…${h.fragmento}…',
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: t.tinta2),
-                                  ),
-                                  trailing: const Icon(Icons.arrow_forward_ios_rounded, size: 14),
-                                  onTap: () => Navigator.pop(context, h.idx),
                                 ),
                             ],
                           )),
