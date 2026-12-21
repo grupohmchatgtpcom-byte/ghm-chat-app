@@ -37,7 +37,6 @@ jobs:
       - run: flutter test
 
   apk:
-    needs: revisar
     if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -50,12 +49,12 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: 3.35.x
+          flutter-version: '3.50.1'
           cache: true
 
       - run: flutter pub get
@@ -89,32 +88,44 @@ jobs:
           if [ -z "$FCM_PROJECT_ID" ]; then
             echo "::warning::Sin el proyecto de Firebase: el APK sale sin avisos con la app cerrada."
           fi
-          flutter build apk --release \
+          flutter build apk --release --split-per-abi \
             --dart-define=FCM_API_KEY="$FCM_API_KEY" \
             --dart-define=FCM_APP_ID="$FCM_APP_ID" \
             --dart-define=FCM_SENDER_ID="$FCM_SENDER_ID" \
             --dart-define=FCM_PROJECT_ID="$FCM_PROJECT_ID"
+          ls -lh build/app/outputs/flutter-apk/
 
       # El artefacto, 3 días (lo baja `tools/publicar.py` en el momento). Con la cuota de artefactos llena (10 nov
       # 2026: 61 artefactos de 30 días, 2,2 GB) la subida falla y GitHub no la deja pasar hasta recalcular, cada 6-12
-      # horas: no tumba la compilación, porque el APK va también al release de abajo.
+      # horas: no tumba la compilación, porque los APKs van también al release de abajo.
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
-          name: ghm-chat-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          name: ghm-chat-apk-abi
+          path: build/app/outputs/flutter-apk/app-*-release.apk
           retention-days: 3
 
-      # El APK, además, en el release fijo `apk-compilaciones` con el sha en el nombre: los releases no cuentan en la
-      # cuota de artefactos. `tools/publicar.py` lo baja de ahí si no encuentra el artefacto.
+      # Los APKs por ABI, además, en el release fijo `apk-compilaciones` con el sha en el nombre: los releases no
+      # cuentan en la cuota de artefactos.
       - name: APK al release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           corto="${GITHUB_SHA::12}"
-          cp build/app/outputs/flutter-apk/app-release.apk "app-release-$corto.apk"
           gh release view apk-compilaciones --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create apk-compilaciones --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
                  --title "Compilaciones del APK" --notes "Los APK que compila el flujo, uno por commit (los baja tools/publicar.py)."
-          gh release upload apk-compilaciones "app-release-$corto.apk" --repo "$GITHUB_REPOSITORY" --clobber
-          echo "APK en el release: app-release-$corto.apk"
+          for abi in armeabi-v7a arm64-v8a x86_64; do
+            src="build/app/outputs/flutter-apk/app-$abi-release.apk"
+            if [ -f "$src" ]; then
+              dst="app-$abi-release-$corto.apk"
+              cp "$src" "$dst"
+              gh release upload apk-compilaciones "$dst" --repo "$GITHUB_REPOSITORY" --clobber
+              echo "APK en el release: $dst"
+            fi
+          done
+          if [ -f "build/app/outputs/flutter-apk/app-release.apk" ]; then
+            cp build/app/outputs/flutter-apk/app-release.apk "app-release-$corto.apk"
+            gh release upload apk-compilaciones "app-release-$corto.apk" --repo "$GITHUB_REPOSITORY" --clobber
+            echo "APK en el release: app-release-$corto.apk"
+          fi
