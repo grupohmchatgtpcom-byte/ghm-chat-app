@@ -66,6 +66,7 @@ class AvisosPush {
   bool enOtraCuenta = false;
 
   bool _iniciado = false;
+  bool _bandejaLista = false;
   Api? _api;
   StreamSubscription<String>? _refresco;
   StreamSubscription<RemoteMessage>? _abiertos;
@@ -75,6 +76,24 @@ class AvisosPush {
   /// avisos tocados. No lanza: sin Firebase, sin permiso o sin red, la app sigue sin avisos.
   Future<void> iniciar(Api api) async {
     _api = api;
+    if (!_bandejaLista && !kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _bandejaLista = true;
+      try {
+        await BandejaAvisos.preparar(
+          alTocar: (conv) => conversacionPedida.value = conv,
+          alRuta: (ruta) => rutaPedida.value = ruta,
+          alAgenda: (id) => agendaPedida.value = id == 0 ? 1 : id,
+        );
+        final lanzada = await BandejaAvisos.lanzadaPor();
+        if (lanzada > 0) conversacionPedida.value = lanzada;
+        final ruta = await BandejaAvisos.rutaLanzada();
+        if (ruta > 0) rutaPedida.value = ruta;
+        final agenda = await BandejaAvisos.agendaLanzada();
+        if (agenda > 0) agendaPedida.value = agenda;
+      } catch (e) {
+        debugPrint('Avisos: no se pudo preparar bandeja local: $e');
+      }
+    }
     if (!configurado) return;
     try {
       if (!_iniciado) {
@@ -92,15 +111,6 @@ class AvisosPush {
           if (tipo == 'ruta_nueva') rutaPedida.value = aInt(m.data['ruta']);
           if (tipo == 'ruta_retirada') avisarRutaRetirada(m.data);
         });
-        await BandejaAvisos.preparar(
-          alTocar: (conv) => conversacionPedida.value = conv,
-          alRuta: (ruta) => rutaPedida.value = ruta,
-          alAgenda: (id) => agendaPedida.value = id == 0 ? 1 : id,
-        );
-        final lanzada = await BandejaAvisos.lanzadaPor();
-        if (lanzada > 0) conversacionPedida.value = lanzada;
-        final ruta = await BandejaAvisos.rutaLanzada();
-        if (ruta > 0) rutaPedida.value = ruta;
       }
       final m = FirebaseMessaging.instance;
       // Android 13 o más pregunta si se pueden enseñar avisos; antes, ya se puede.
@@ -131,6 +141,11 @@ class AvisosPush {
   }
 
   void _alTocar(RemoteMessage m) {
+    if (aTexto(m.data['tipo']) == 'agenda_alarma') {
+      final id = aInt(m.data['agenda_id']);
+      agendaPedida.value = id > 0 ? id : 1;
+      return;
+    }
     final conv = aInt(m.data['conv']);
     if (conv > 0) conversacionPedida.value = conv;
   }

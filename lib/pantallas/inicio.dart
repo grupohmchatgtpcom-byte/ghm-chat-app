@@ -282,7 +282,11 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     final id = AvisosPush.instancia.agendaPedida.value;
     if (id == null || !mounted) return;
     AvisosPush.instancia.agendaPedida.value = null;
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const AgendaPantalla()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => AgendaPantalla(entradaInicialId: id > 1 ? id : null),
+      ),
+    );
   }
 
   /// Se tocó el aviso de un chat: se abre ese (si la lista todavía no lo tiene, se pide de nuevo).

@@ -805,13 +805,20 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('agenda_btn_crear_hero')));
     await tester.pumpAndSettle();
 
-    expect(find.text('9:00 AM'), findsOneWidget);
+    final sugerida = sugerirHoraInicialAgenda(fecha: AgendaOffline.hoyIso());
+    expect(find.text(formatearHora12hAgenda(sugerida)), findsOneWidget);
     expect(find.byKey(const ValueKey('agenda_btn_am')), findsOneWidget);
     expect(find.byKey(const ValueKey('agenda_btn_pm')), findsOneWidget);
 
+    await tester.tap(find.byKey(const ValueKey('agenda_btn_am')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agenda_btn_pm')));
     await tester.pumpAndSettle();
-    expect(find.text('9:00 PM'), findsOneWidget);
+
+    final partesSug = sugerida.split(':');
+    final h12 = (int.parse(partesSug[0]) % 12) + 12;
+    final esperadaPm24 = '${h12.toString().padLeft(2, '0')}:${partesSug[1]}';
+    expect(find.text(formatearHora12hAgenda(esperadaPm24)), findsOneWidget);
 
     await tester.enterText(find.byType(TextField).first, 'Reunión nocturna');
     await tester.pumpAndSettle();
@@ -819,7 +826,183 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('agenda_btn_guardar')));
     await tester.pumpAndSettle();
+    if (find.byKey(const ValueKey('agenda_dlg_guardar_hoy')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const ValueKey('agenda_dlg_guardar_hoy')));
+      await tester.pumpAndSettle();
+    }
 
-    expect(guardado?['hora_inicio'], '21:00');
+    expect(guardado?['hora_inicio'], esperadaPm24);
+  });
+
+  test('sugerirHoraInicialAgenda sugiere próximo bloque de 15 min para hoy y 09:00 para otros días', () {
+    final ref = DateTime(2026, 12, 21, 14, 8);
+    expect(sugerirHoraInicialAgenda(fecha: '2026-12-21', ahora: ref), '14:15');
+    expect(sugerirHoraInicialAgenda(fecha: '2026-12-21', ahora: DateTime(2026, 12, 21, 14, 15)), '14:30');
+    expect(sugerirHoraInicialAgenda(fecha: '2026-12-21', ahora: DateTime(2026, 12, 21, 23, 50)), '23:59');
+    expect(sugerirHoraInicialAgenda(fecha: '2026-12-22', ahora: ref), '09:00');
+
+    expect(
+      horaAgendaYaPasoHoy(
+        fecha: '2026-12-21',
+        horaInicio: '14:00',
+        repeticion: 'ninguna',
+        alertas: const [0],
+        ahora: ref,
+      ),
+      isTrue,
+    );
+    expect(
+      horaAgendaYaPasoHoy(
+        fecha: '2026-12-21',
+        horaInicio: '14:00',
+        repeticion: 'diaria',
+        alertas: const [0],
+        ahora: ref,
+      ),
+      isFalse,
+    );
+    expect(
+      horaAgendaYaPasoHoy(
+        fecha: '2026-12-22',
+        horaInicio: '08:00',
+        repeticion: 'ninguna',
+        alertas: const [0],
+        ahora: ref,
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets(
+      'Nueva actividad preselecciona [0] en tipo Alerta, permite probar alarma y ofrece Pasar a mañana si la hora ya pasó hoy',
+      (tester) async {
+    final hoy = AgendaOffline.hoyIso();
+    final mananaDt = DateTime.now().add(const Duration(days: 1));
+    final manana =
+        '${mananaDt.year}-${'${mananaDt.month}'.padLeft(2, '0')}-${'${mananaDt.day}'.padLeft(2, '0')}';
+    final local = AlmacenEnMemoria();
+    final cache = CacheOffline(local, usuarioId: () => 51);
+    final guardados = <Map<String, dynamic>>[];
+
+    final api = Api(
+      cliente: MockClient((r) async {
+        final p = r.url.path;
+        if (p.endsWith('/mi-panel/agenda/datos')) {
+          return respuestaJson({
+            'ok': true,
+            'hoy': hoy,
+            'entradas': [
+              {
+                'id': 77,
+                'tipo': 'recordatorio',
+                'titulo': 'Corte vencido de madrugada',
+                'descripcion': '',
+                'ubicacion': '',
+                'fecha': hoy,
+                'hora_inicio': '00:00',
+                'color': 'terracota',
+                'completada': false,
+                'fijada': false,
+                'repeticion': 'ninguna',
+                'alertas': [0],
+                'subtareas': const [],
+                'es_mia': true,
+                'compartida': false,
+                'participantes': const [],
+              },
+            ],
+            'companeros': const [],
+            'cuadernos': const [],
+            'stickers': const [],
+            'preferencias': {'tema': 'arena', 'vista_inicial': 'inicio', 'alerta_defecto_min': 15},
+          });
+        }
+        if (p.endsWith('/mi-panel/agenda/guardar') && r.method == 'POST') {
+          final body = jsonDecode(utf8.decode(r.bodyBytes)) as Map<String, dynamic>;
+          guardados.add(body);
+          return respuestaJson({
+            'ok': true,
+            'entrada': {
+              'id': body['id'] ?? (9050 + guardados.length),
+              ...body,
+              'es_mia': true,
+              'subtareas': const [],
+              'participantes': const [],
+            },
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    )
+      ..token = 'tok-51'
+      ..cacheOffline = cache;
+
+    final app = AppEstado(api: api, almacen: AlmacenFalso('tok-51'), local: local)
+      ..arranque = arranqueUsuario();
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppEstado>.value(
+        value: app,
+        child: const MaterialApp(home: AgendaPantalla()),
+      ),
+    );
+    for (var i = 0; i < 20 && find.text('Corte vencido de madrugada').evaluate().isEmpty; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    // 1. Abrimos formulario nuevo y elegimos «🔔 Alerta» (`recordatorio`): preselecciona `[0]` (`A la hora`) y prueba timbre.
+    await tester.tap(find.byKey(const ValueKey('agenda_btn_crear_hero')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda_tipo_recordatorio')));
+    await tester.pumpAndSettle();
+
+    final chipHoraExacta = tester.widget<FilterChip>(find.byKey(const ValueKey('agenda_alerta_chip_0')));
+    expect(chipHoraExacta.selected, isTrue);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('agenda_btn_probar_alarma')));
+    await tester.pumpAndSettle();
+    expect(find.text('🔊 Probar alarma'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('agenda_btn_probar_alarma')));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(AlarmasAgenda.pruebasDisparadas, 1);
+
+    await tester.enterText(find.byKey(const ValueKey('agenda_campo_titulo')), 'Alerta puntual nueva');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('agenda_btn_guardar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda_btn_guardar')));
+    await tester.pumpAndSettle();
+    if (find.byKey(const ValueKey('agenda_dlg_guardar_hoy')).evaluate().isNotEmpty) {
+      await tester.tap(find.byKey(const ValueKey('agenda_dlg_guardar_hoy')));
+      await tester.pumpAndSettle();
+    }
+    expect(guardados.first['alertas'], [0]);
+    expect(AlarmasAgenda.permisosSolicitados, greaterThanOrEqualTo(1));
+
+    // 2. Editamos la actividad de hoy cuya hora (`00:00`) ya pasó: muestra el banner «Pasar a mañana» y confirma al guardar.
+    await tester.ensureVisible(find.text('Corte vencido de madrugada'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Corte vencido de madrugada'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda_det_editar')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('agenda_aviso_hora_pasada')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agenda_btn_pasar_manana')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('agenda_btn_guardar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('agenda_btn_guardar')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('agenda_dlg_pasar_manana')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('agenda_dlg_pasar_manana')));
+    await tester.pumpAndSettle();
+
+    expect(guardados.last['id'], 77);
+    expect(guardados.last['fecha'], manana);
   });
 }
