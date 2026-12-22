@@ -225,6 +225,7 @@ class ColaConteosOffline {
 
   final Set<int> _sincronizando = {};
   final ValueNotifier<int> cambios = ValueNotifier<int>(0);
+  bool puedeHaberPendientes = false;
 
   Future<List<String>> _leerClaves(AlmacenLocal local, int uid) async {
     if (uid <= 0) return const [];
@@ -247,6 +248,7 @@ class ColaConteosOffline {
     final lista = List<String>.from(await _leerClaves(local, uid));
     if (!lista.contains(claveBorrador)) {
       lista.add(claveBorrador);
+      puedeHaberPendientes = true;
       await local.guardar(_claveIndice(uid), jsonEncode(lista));
       cambios.value++;
     }
@@ -256,6 +258,7 @@ class ColaConteosOffline {
     if (uid <= 0 || claveBorrador.isEmpty) return;
     final lista = List<String>.from(await _leerClaves(local, uid));
     if (lista.remove(claveBorrador)) {
+      puedeHaberPendientes = lista.isNotEmpty;
       await local.guardar(_claveIndice(uid), lista.isEmpty ? '' : jsonEncode(lista));
       cambios.value++;
     }
@@ -443,5 +446,6 @@ class ColaConteosOffline {
   @visibleForTesting
   static void reiniciarParaPruebas() {
     instancia._sincronizando.clear();
+    instancia.puedeHaberPendientes = false;
   }
 }

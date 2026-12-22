@@ -18,7 +18,7 @@ String fechaRespuestaOffline(Map<String, dynamic>? r) => r != null && r['_offlin
 /// activo (`u${usuarioId}_off_...`), controla un tope MRU en disco y sirve el
 /// último dato guardado cuando `Api.get` falla por corte de red o anti-bots.
 class CacheOffline {
-  CacheOffline(this.local, {required this.usuarioId, this.maxEntradas = 900});
+  CacheOffline(this.local, {required this.usuarioId, this.maxEntradas = 1400});
 
   final AlmacenLocal local;
   final int Function() usuarioId;
@@ -64,12 +64,21 @@ class CacheOffline {
 
   static const _prefijosPermitidos = <String>[
     '/mi-panel/',
+    '/tecno/',
     '/ajax/ficha_',
     '/avisos/hilos/',
     '/avisos/hilo/',
     '/caja-tienda/chat/',
     '/caja-tienda/mi-cierre/',
+    '/caja-tienda/cierres/',
     '/cambios-negociacion/api/',
+    '/cambios-negociacion/',
+    '/cambios-retiro-entrega/',
+    '/entregas-ghm/',
+    '/devolucion-factura/',
+    '/revision-gratis/',
+    '/cobro-cashea/',
+    '/codigos-barras/',
     '/rutas/chat/',
     '/rutas/evaluar/',
     '/planificacion/chat/',
@@ -163,6 +172,20 @@ class CacheOffline {
       final aliasClave = 'u${uid}_off_alias_checkin_diario_ini';
       await local.guardar(aliasClave, jsonEncode({'u': 'alias:checkin_diario:inicio', 'en': ahora, 'd': limpia}));
       await _tocarIndice(uid, aliasClave);
+    } else if (rNorm == '/mi-panel/ventas/datos' && _esConsultaVentasBase(query)) {
+      final per = (query?['periodo'] ?? 'dia').trim();
+      if (per.isNotEmpty && per != 'rango') {
+        final aliasClave = 'u${uid}_off_alias_ventas_$per';
+        await local.guardar(aliasClave, jsonEncode({'u': 'alias:ventas:$per', 'en': ahora, 'd': limpia}));
+        await _tocarIndice(uid, aliasClave);
+      }
+    } else if (rNorm == '/mi-panel/ventas/facturas' && _esConsultaFacturasVentasBase(query)) {
+      final per = (query?['periodo'] ?? 'dia').trim();
+      if (per.isNotEmpty && per != 'rango') {
+        final aliasClave = 'u${uid}_off_alias_ventas_fac_$per';
+        await local.guardar(aliasClave, jsonEncode({'u': 'alias:ventas_fac:$per', 'en': ahora, 'd': limpia}));
+        await _tocarIndice(uid, aliasClave);
+      }
     }
   }
 
@@ -208,6 +231,26 @@ class CacheOffline {
         await _tocarIndice(uid, aliasClave);
         return porAlias;
       }
+    } else if (rNorm == '/mi-panel/ventas/datos' && _esConsultaVentasBase(query, permitirRef: false)) {
+      final per = (query?['periodo'] ?? 'dia').trim();
+      if (per.isNotEmpty && per != 'rango') {
+        final aliasClave = 'u${uid}_off_alias_ventas_$per';
+        final porAlias = await _leerEntrada(aliasClave, 'alias:ventas:$per');
+        if (porAlias != null) {
+          await _tocarIndice(uid, aliasClave);
+          return porAlias;
+        }
+      }
+    } else if (rNorm == '/mi-panel/ventas/facturas' && _esConsultaFacturasVentasBase(query, permitirRef: false)) {
+      final per = (query?['periodo'] ?? 'dia').trim();
+      if (per.isNotEmpty && per != 'rango') {
+        final aliasClave = 'u${uid}_off_alias_ventas_fac_$per';
+        final porAlias = await _leerEntrada(aliasClave, 'alias:ventas_fac:$per');
+        if (porAlias != null) {
+          await _tocarIndice(uid, aliasClave);
+          return porAlias;
+        }
+      }
     }
     return null;
   }
@@ -231,8 +274,39 @@ class CacheOffline {
       }
     } else if (rNorm == '/checkin-diario/inicio') {
       if (await _leerEntrada('u${uid}_off_alias_checkin_diario_ini', 'alias:checkin_diario:inicio') != null) return true;
+    } else if (rNorm == '/mi-panel/ventas/datos' && _esConsultaVentasBase(query, permitirRef: false)) {
+      final per = (query?['periodo'] ?? 'dia').trim();
+      if (per.isNotEmpty && per != 'rango' && await _leerEntrada('u${uid}_off_alias_ventas_$per', 'alias:ventas:$per') != null) {
+        return true;
+      }
+    } else if (rNorm == '/mi-panel/ventas/facturas' && _esConsultaFacturasVentasBase(query, permitirRef: false)) {
+      final per = (query?['periodo'] ?? 'dia').trim();
+      if (per.isNotEmpty &&
+          per != 'rango' &&
+          await _leerEntrada('u${uid}_off_alias_ventas_fac_$per', 'alias:ventas_fac:$per') != null) {
+        return true;
+      }
     }
     return false;
+  }
+
+  static bool _esConsultaVentasBase(Map<String, String>? q, {bool permitirRef = true}) {
+    if (q == null) return true;
+    if ((q['ubicacion'] ?? '').isNotEmpty) return false;
+    if ((q['metodo'] ?? '').isNotEmpty) return false;
+    if ((q['negociacion'] ?? '').isNotEmpty) return false;
+    if ((q['desde'] ?? '').isNotEmpty || (q['hasta'] ?? '').isNotEmpty) return false;
+    if (!permitirRef) return true;
+    // Al guardar, solo indexamos el período por defecto (cuando se pidió sin `ref` o con el `hoy` inicial).
+    return (q['ref'] ?? '').isEmpty;
+  }
+
+  static bool _esConsultaFacturasVentasBase(Map<String, String>? q, {bool permitirRef = true}) {
+    if (!_esConsultaVentasBase(q, permitirRef: permitirRef)) return false;
+    if ((q?['q'] ?? '').trim().isNotEmpty) return false;
+    final pag = q?['pagina'] ?? '1';
+    if (pag != '1') return false;
+    return true;
   }
 
   /// Limpia la estructura en memoria (al cerrar sesión o cambiar de cuenta).
@@ -305,8 +379,14 @@ class CacheOffline {
   }
 
   Future<void> _tocarIndice(int uid, String clave) {
-    final previa = _colaIndice[uid] ?? Future<void>.value();
-    final siguiente = previa.catchError((_) {}).then((_) => _tocarIndiceInterno(uid, clave));
+    final previa = _colaIndice[uid];
+    late final Future<void> siguiente;
+    siguiente = (previa == null ? _tocarIndiceInterno(uid, clave) : previa.catchError((_) {}).then((_) => _tocarIndiceInterno(uid, clave)))
+        .whenComplete(() {
+      if (identical(_colaIndice[uid], siguiente)) {
+        _colaIndice.remove(uid);
+      }
+    });
     _colaIndice[uid] = siguiente;
     return siguiente;
   }

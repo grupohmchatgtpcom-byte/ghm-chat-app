@@ -44,7 +44,7 @@ void main() {
     local = AlmacenEnMemoria();
     RedTelefono.instancia.wifiDePrueba = false;
     RedTelefono.instancia.conectadoDePrueba = true;
-    SincronizadorOffline.instancia.ahora = () => DateTime(2026, 12, 4, 8, 15);
+    SincronizadorOffline.instancia.ahora = () => DateTime(2026, 12, 4, 12, 5);
     SincronizadorOffline.instancia.detener(limpiarResumen: true);
   });
 
@@ -105,7 +105,7 @@ void main() {
     expect(await local.leer(SincronizadorOffline.claveActivo), '1');
   });
 
-  test('Descarga integral automática en Wi-Fi prepara todos los almacenes, ruta, POS y tableros, y respeta TTL', () async {
+  test('Horario estilo WhatsApp: fuera de 12pm/1am no descarga automático; a las 12pm y 1am sí descarga todo y una vez por turno', () async {
     RedTelefono.instancia.wifiDePrueba = true;
     final rutasPedidas = <String>[];
     final pngFalso = <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
@@ -113,7 +113,7 @@ void main() {
     final api = Api(
       cliente: MockClient((r) async {
         final path = r.url.path;
-        rutasPedidas.add(path);
+        rutasPedidas.add('$path${r.url.hasQuery ? '?${r.url.query}' : ''}');
         if (path.endsWith('/ajax/integraciones')) {
           return respuestaJson({
             'ok': true,
@@ -164,23 +164,83 @@ void main() {
             'inicial': 55,
             'periodos': [
               {'clave': '2026-12', 'nombre': 'Dic 2026'},
+              {'clave': '2026-11', 'nombre': 'Nov 2026'},
             ],
           });
         }
         if (path.endsWith('/mi-panel/metas/datos')) {
+          if (r.url.queryParameters['seccion'] == 'comisiones') {
+            return respuestaJson({'ok': true, 'success': true, 'tiene': true, 'cobrado': 1000, 'comision': 50, 'pagar': 50});
+          }
           return respuestaJson({'ok': true, 'metas': []});
         }
         if (path.endsWith('/mi-panel/ventas/resumen')) {
           return respuestaJson({'ok': true, 'vendido': 1200, 'pct': 10});
         }
         if (path.endsWith('/mi-panel/ventas/inicio')) {
-          return respuestaJson({'ok': true, 'hoy': '2026-12-04'});
+          return respuestaJson({'ok': true, 'hoy': '2026-12-04', 'facturas': true});
         }
         if (path.endsWith('/mi-panel/ventas/datos')) {
-          return respuestaJson({'ok': true, 'total': 1200});
+          final per = r.url.queryParameters['periodo'] ?? 'dia';
+          return respuestaJson({
+            'ok': true,
+            'periodo': {'periodo': per, 'ref': per == 'mes' ? '2026-12' : (per == 'anio' ? '2026' : '2026-12-04')},
+            'total': {'vendido': 1200, 'facturas': 1},
+          });
+        }
+        if (path.endsWith('/mi-panel/ventas/facturas')) {
+          return respuestaJson({
+            'ok': true,
+            'pagina': 1,
+            'total': 1,
+            'suma': 500,
+            'facturas': [
+              {'id': 901, 'numero': 'F-901', 'cliente': 'El Tornillo', 'total': 500},
+            ],
+          });
+        }
+        if (path.endsWith('/mi-panel/ventas/factura/901')) {
+          return respuestaJson({'ok': true, 'id': 901, 'numero': 'F-901', 'cliente': 'El Tornillo', 'total': 500, 'lineas': []});
         }
         if (path.endsWith('/mi-panel/proceso/inicio')) {
-          return respuestaJson({'ok': true, 'pasos': [], 'conteos': {}, 'mis_rutas': []});
+          return respuestaJson({
+            'ok': true,
+            'traslados': true,
+            'pasos': [
+              {
+                'clave': 'predespacho',
+                'titulo': 'Predespacho',
+                'vistas': [
+                  {'clave': 'por_preparar', 'nombre': 'Por preparar'},
+                  {'clave': 'devueltos', 'nombre': 'Devueltos'},
+                ],
+              },
+            ],
+            'conteos': {
+              'predespacho': {'por_preparar': 2, 'devueltos': 0},
+            },
+            'mis_rutas': [],
+          });
+        }
+        if (path.endsWith('/mi-panel/proceso/datos')) {
+          return respuestaJson({
+            'ok': true,
+            'pedidos': [
+              {'id': 301, 'folio': 'PED-301', 'clase': 'pedido'},
+              {'id': 402, 'folio': 'TR-402', 'clase': 'traslado'},
+            ],
+            'hay_mas': false,
+          });
+        }
+        if (path.endsWith('/mi-panel/proceso/301') || path.endsWith('/mi-panel/proceso/402')) {
+          final id = path.endsWith('402') ? 402 : 301;
+          return respuestaJson({
+            'ok': true,
+            'id': id,
+            'lineas': [
+              {'id': 1, 'producto': 'Aceite 20W50', 'cantidad': 2, 'apartado': false},
+            ],
+          });
         }
         if (path.endsWith('/mi-panel/cashea/resumen')) {
           return respuestaJson({'ok': true, 'saldo': 500});
@@ -298,6 +358,18 @@ void main() {
         Conversacion.fromJson(conversacionJson(id: 1, tipo: 'grupo', titulo: 'Ventas')),
       ];
 
+    // 1) A las 8:15 a. m. (fuera de 12pm y 1am): NO dispara descarga automática.
+    SincronizadorOffline.instancia.ahora = () => DateTime(2026, 12, 4, 8, 15);
+    await SincronizadorOffline.instancia.intentarAutomatico(
+      api: api,
+      local: local,
+      arranque: arranquePrueba(),
+      chats: chats,
+    );
+    expect(rutasPedidas, isEmpty);
+
+    // 2) A las 12:05 p. m. (turno automático del mediodía): descarga todo.
+    SincronizadorOffline.instancia.ahora = () => DateTime(2026, 12, 4, 12, 5);
     await SincronizadorOffline.instancia.intentarAutomatico(
       api: api,
       local: local,
@@ -305,7 +377,7 @@ void main() {
       chats: chats,
     );
 
-    // Verifica que descargó los 2 almacenes que maneja el usuario + sus fotos, POS, ruta, panel y ficha.
+    // Verifica que descargó almacenes + fotos, POS, ruta, Proceso + Predespacho (pedido y traslado), Ventas (día/mes/año + factura) y Metas (con comisiones).
     final resumenes = await CatalogoOffline.instancia.listarResumenes(55);
     expect(resumenes.keys.toSet(), {1, 2});
     expect(resumenes[1]?.totalFotos, 1);
@@ -314,12 +386,18 @@ void main() {
     expect(await PosOffline.leerClientesCache(55, 2, ''), isNotEmpty);
     expect(await api.leerCache('/mi-panel/datos'), isNotNull);
     expect(await api.leerCache('/mi-panel/metas/datos', query: {'vendedor': '55', 'periodo': '2026-12'}), isNotNull);
-    expect(await api.leerCache('/ajax/pedido', query: {'mensaje_id': '88'}), isNull);
+    expect(await api.leerCache('/mi-panel/metas/datos', query: {'seccion': 'comisiones', 'cierre': '2026-12'}), isNotNull);
+    expect(await api.leerCache('/mi-panel/ventas/datos', query: {'periodo': 'mes'}), isNotNull);
+    expect(await api.leerCache('/mi-panel/ventas/datos', query: {'periodo': 'anio'}), isNotNull);
+    expect(await api.leerCache('/mi-panel/ventas/factura/901'), isNotNull);
+    expect(await api.leerCache('/mi-panel/proceso/301'), isNotNull);
+    expect(await api.leerCache('/mi-panel/proceso/402'), isNotNull);
     expect(await api.leerCache('/ajax/pedido', query: {'mensaje_id': '700'}), isNotNull);
     expect(await VisitasOffline.instancia.cargarResumen(55), isNotNull);
     expect(SincronizadorOffline.instancia.ultimaSincronizacionIso, isNotNull);
 
-    // Segunda apertura dentro del TTL no vuelve a pedir almacenes/productos, fotos, ruta, POS ni Mi panel.
+    // 3) Segunda apertura a las 12:30 p. m. del mismo turno no vuelve a disparar ninguna petición.
+    SincronizadorOffline.instancia.ahora = () => DateTime(2026, 12, 4, 12, 30);
     final totalAntes = rutasPedidas.length;
     await SincronizadorOffline.instancia.intentarAutomatico(
       api: api,
@@ -327,8 +405,17 @@ void main() {
       arranque: arranquePrueba(),
       chats: chats,
     );
-    final nuevas = rutasPedidas.sublist(totalAntes);
-    expect(nuevas.where((p) => !p.endsWith('/catalogo/inicio')), isEmpty);
+    expect(rutasPedidas.length, totalAntes);
+
+    // 4) A las 4:00 p. m. el vendedor puede descargar manualmente cuando quiera.
+    SincronizadorOffline.instancia.ahora = () => DateTime(2026, 12, 4, 16, 0);
+    await SincronizadorOffline.instancia.descargarAhora(
+      api: api,
+      local: local,
+      arranque: arranquePrueba(),
+      chats: chats,
+    );
+    expect(rutasPedidas.length, greaterThan(totalAntes));
   });
 
   test('Sin Wi-Fi no arranca y al perder Wi-Fi en medio detiene la descarga cooperativa', () async {

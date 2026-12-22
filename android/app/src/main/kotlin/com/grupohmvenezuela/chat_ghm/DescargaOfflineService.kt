@@ -1,10 +1,12 @@
 package com.grupohmvenezuela.chat_ghm
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -13,6 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import java.util.Calendar
 
 /**
  * Servicio en primer plano para la descarga de material sin conexión (estilo copia de seguridad de WhatsApp).
@@ -216,6 +219,45 @@ class DescargaOfflineService : Service() {
         @Volatile
         var alPedirDetener: (() -> Unit)? = null
 
+        @Volatile
+        var alDispararHorario: (() -> Unit)? = null
+
+        private const val ACCION_ALARMA_HORARIO = "com.grupohmvenezuela.chat_ghm.OFFLINE_HORARIO_AUTO"
+        private const val REQ_ALARMA_HORARIO = 4730
+
+        /** Programa en AlarmManager el próximo turno automático (1:00 a. m. o 12:00 p. m.) sin despertar la pantalla. */
+        fun programarProximaAlarma(ctx: Context, activar: Boolean) {
+            val am = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = PendingIntent.getBroadcast(
+                ctx,
+                REQ_ALARMA_HORARIO,
+                Intent(ctx, DescargaOfflineHorarioReceiver::class.java).setAction(ACCION_ALARMA_HORARIO),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            am.cancel(pi)
+            if (!activar) return
+
+            val ahora = Calendar.getInstance()
+            val candidatos = listOf(1, 12).map { hora ->
+                Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, hora)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 5)
+                    set(Calendar.MILLISECOND, 0)
+                    if (!after(ahora)) add(Calendar.DAY_OF_YEAR, 1)
+                }
+            }
+            val proximo = candidatos.minByOrNull { it.timeInMillis } ?: return
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, proximo.timeInMillis, pi)
+                } else {
+                    am.set(AlarmManager.RTC_WAKEUP, proximo.timeInMillis, pi)
+                }
+            } catch (_: Exception) {
+            }
+        }
+
         fun iniciarOActualizar(
             ctx: Context,
             titulo: String?,
@@ -248,5 +290,13 @@ class DescargaOfflineService : Service() {
             } catch (_: Exception) {
             }
         }
+    }
+}
+
+/** Receptor silencioso que despierta el sincronizador a la 1:00 a. m. y 12:00 p. m. cuando la app está en memoria. */
+class DescargaOfflineHorarioReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        DescargaOfflineService.programarProximaAlarma(context, true)
+        DescargaOfflineService.alDispararHorario?.invoke()
     }
 }

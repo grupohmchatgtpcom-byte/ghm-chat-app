@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/widgets.dart';
 
 import '../api/almacen_local.dart';
+import '../api/agenda_offline.dart';
 import '../api/api.dart';
 import '../api/avisos_push.dart';
 import '../api/catalogo_offline.dart';
@@ -13,9 +14,11 @@ import '../api/conteos_offline.dart';
 import '../api/fotos.dart';
 import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
+import '../api/predespacho_offline.dart';
 import '../api/tiempo_real.dart';
 import '../api/ubicacion_en_vivo.dart';
 import '../api/visitas_offline.dart';
+import '../asistencia/cola_asistencia.dart';
 import '../modelos/carpeta.dart';
 import '../modelos/comunidad.dart';
 import '../modelos/conversacion.dart';
@@ -328,24 +331,36 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       } catch (_) {}
     }
 
+    final faltantes = <Conversacion>[];
     for (final c in candidatos) {
       if (_cerrado) return;
       final clave = 'u${miId}_herramientas_${c.id}';
       final ya = await almacen.leer(clave);
-      if (ya != null && ya.isNotEmpty) continue;
-      try {
-        final r = await api.get('/ajax/integraciones', query: {'conv': '${c.id}'});
-        if (_cerrado) return;
-        final h = HerramientasDelChat.fromJson(r);
-        await almacen.guardar(clave, jsonEncode(h.paraGuardar()));
-        if (!baseLista) {
-          await _guardarHerramientasBase(almacen, claveBase, h);
-          baseLista = true;
-        }
-      } on ApiError catch (e) {
-        if (e.sinRed) return;
-      } catch (_) {}
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+      if (ya == null || ya.isEmpty) faltantes.add(c);
+    }
+
+    var sinRedDetectada = false;
+    for (var i = 0; i < faltantes.length; i += 3) {
+      if (_cerrado || sinRedDetectada) return;
+      final lote = faltantes.sublist(i, (i + 3).clamp(0, faltantes.length));
+      await Future.wait([
+        for (final c in lote)
+          () async {
+            final clave = 'u${miId}_herramientas_${c.id}';
+            try {
+              final r = await api.get('/ajax/integraciones', query: {'conv': '${c.id}'});
+              if (_cerrado) return;
+              final h = HerramientasDelChat.fromJson(r);
+              await almacen.guardar(clave, jsonEncode(h.paraGuardar()));
+              if (!baseLista) {
+                baseLista = true;
+                await _guardarHerramientasBase(almacen, claveBase, h);
+              }
+            } on ApiError catch (e) {
+              if (e.sinRed) sinRedDetectada = true;
+            } catch (_) {}
+          }(),
+      ]);
     }
   }
 
@@ -668,13 +683,23 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
           if (c != null) a.siLaListaTraeMas(c.menciones, c.comentarios);
         }
       }
-      // Volvió la señal (o nunca se fue): lo que esperaba en la cola, sale.
-      if (cola.pendientes.isNotEmpty ||
+      final veniaSinRed = sinRed;
+      // Volvió la señal (o nunca se fue): lo que esperaba en todas las colas offline, sale.
+      if (veniaSinRed ||
+          cola.pendientes.isNotEmpty ||
           (local != null &&
               (CatalogoOffline.instancia.puedeHaberPublicacionesPendientes ||
                   ColaPedidosOffline.instancia.puedeHaberPendientes ||
-                  ColaVisitasOffline.instancia.puedeHaberPendientes))) {
-        vaciarCola();
+                  ColaVisitasOffline.instancia.puedeHaberPendientes ||
+                  ColaCobrosOffline.instancia.puedeHaberPendientes ||
+                  ColaCheckinDiarioOffline.instancia.puedeHaberPendientes ||
+                  ColaPredespachoOffline.instancia.puedeHaberPendientes ||
+                  ColaConteosOffline.instancia.puedeHaberPendientes))) {
+        unawaited(vaciarCola());
+      }
+      if (veniaSinRed && miId > 0) {
+        unawaited(ColaAsistencia().subir(api, miId).catchError((_) => (subidas: 0, rechazos: const <String>[])));
+        unawaited(AgendaOffline.instancia.sincronizarColaPendiente(api, miId, local: local).catchError((_) => 0));
       }
       error = null;
       sinRed = false;
@@ -834,15 +859,21 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         miId > 0 &&
         (ColaCheckinDiarioOffline.instancia.puedeHaberPendientes ||
             await local!.leer(ColaCheckinDiarioOffline.claveBandera(miId)) == '1');
+    final hayPredespacho = local != null &&
+        miId > 0 &&
+        (ColaPredespachoOffline.instancia.puedeHaberPendientes ||
+            await local!.leer(ColaPredespachoOffline.claveBandera(miId)) == '1');
     final hayConteos = local != null &&
         miId > 0 &&
-        ((await local!.leer('u${miId}_conteos_offline_cola'))?.isNotEmpty ?? false);
+        (ColaConteosOffline.instancia.puedeHaberPendientes ||
+            ((await local!.leer('u${miId}_conteos_offline_cola'))?.isNotEmpty ?? false));
     if (cola.pendientes.isEmpty &&
         !hayCatalogo &&
         !hayPedidos &&
         !hayVisitas &&
         !hayCobros &&
         !hayCheckinDiario &&
+        !hayPredespacho &&
         !hayConteos) {
       return;
     }
@@ -881,6 +912,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     if (hayCheckinDiario) {
       final cdSubidos = await ColaCheckinDiarioOffline.instancia.sincronizar(api, miId, local: local);
       if (cdSubidos > 0) alguno = true;
+    }
+    if (hayPredespacho) {
+      final preSubidos = await ColaPredespachoOffline.instancia.sincronizar(api, miId, local: local);
+      if (preSubidos > 0) alguno = true;
     }
     if (hayConteos) {
       final conteosSubidos = await ColaConteosOffline.instancia.sincronizar(api, miId, local: local);

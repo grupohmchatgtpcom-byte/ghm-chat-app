@@ -5,8 +5,12 @@ import 'package:provider/provider.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/pos_offline.dart';
+import '../api/predespacho_offline.dart';
+import '../api/sincronizador_offline.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
+import '../estado/chats_estado.dart';
 import '../estado/comentarios_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
@@ -265,6 +269,7 @@ class _MiPanelPantallaState extends State<MiPanelPantalla> {
         title: const Text('Mi panel'),
         backgroundColor: pal.pantalla(pal.superficie),
         actions: [
+          const _BotonOfflineMiPanel(),
           BotonAgendaMiPanel(
             pendientesRemoto: p?.agendaPendientesHoy,
             alAbrir: () => _abrir(const AgendaPantalla()),
@@ -1661,10 +1666,21 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
   late MiPanel _p = widget.inicial;
   late final ComentariosEstado _comentarios = ComentariosEstado(widget.api);
   bool _cargando = false;
+  bool _subiendoCola = false;
+
+  int get _uidCola {
+    final u = widget.api.cacheOffline?.usuarioActual ?? 0;
+    return u > 0 ? u : (ColaPedidosOffline.enModoPrueba ? 1 : 0);
+  }
+
+  AlmacenLocal? get _localCola => widget.api.cacheOffline?.almacen;
 
   @override
   void initState() {
     super.initState();
+    if (_uidCola > 0) {
+      ColaPedidosOffline.instancia.cargar(_uidCola, local: _localCola);
+    }
     _verComentarios();
   }
 
@@ -1686,19 +1702,148 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
       'paso': _p.paso != 'todos' ? _p.paso : null,
       ...cambia,
     };
+    final query = <String, String>{
+      for (final e in f.entries)
+        if (e.value != null && e.value!.isNotEmpty) e.key: e.value!,
+    };
     setState(() => _cargando = true);
     try {
-      final p = await pedirMiPanel(widget.api, {
-        for (final e in f.entries)
-          if (e.value != null && e.value!.isNotEmpty) e.key: e.value!,
-      });
+      final p = await pedirMiPanel(widget.api, query);
       if (!mounted) return;
       setState(() => _p = p);
       _verComentarios();
     } on ApiError catch (e) {
+      if (e.sinRed) {
+        final localFiltrado = await _filtrarOfflineLocal(query);
+        if (localFiltrado != null && mounted) {
+          setState(() => _p = localFiltrado);
+          if (mounted) setState(() => _cargando = false);
+          return;
+        }
+      }
       if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}.' : e.mensaje, mal: true);
     }
     if (mounted) setState(() => _cargando = false);
+  }
+
+  /// Filtra localmente sobre los paquetes cacheados de Mi panel (`mios`, `equipo` o `por_hacer`) cuando no hay red.
+  Future<MiPanel?> _filtrarOfflineLocal(Map<String, String> query) async {
+    final alc = query['alcance'] ?? _p.alcance;
+    final est = query['estado'] ?? 'todos';
+    final per = query['periodo'] ?? _p.periodo;
+    final vendId = aInt(query['vendedor']);
+    final pasoFiltro = query['paso'] ?? 'todos';
+
+    final candidatos = <Map<String, String>?>[
+      {'alcance': alc, 'estado': 'todos', 'periodo': per},
+      {'alcance': alc, 'estado': _p.estado, 'periodo': per},
+      {'alcance': alc, 'estado': 'todos', 'periodo': 'todo'},
+      if (alc == 'mios') null,
+    ];
+    Map<String, dynamic>? crudo;
+    for (final q in candidatos) {
+      crudo = await widget.api.leerCache('/mi-panel/datos', query: q);
+      if (crudo != null) break;
+    }
+    if (crudo == null) return null;
+
+    final base = MiPanel.fromJson(crudo);
+    final vendNombre = vendId > 0 ? (base.vendedores[vendId] ?? _p.vendedores[vendId] ?? '').trim().toLowerCase() : '';
+
+    bool coincideEstado(PedidoDelPanel x, String claveEst) {
+      if (claveEst.isEmpty || claveEst == 'todos') return true;
+      if (x.estado == claveEst) return true;
+      return switch (claveEst) {
+        'por_autorizar' => x.paso == 1 && !x.denegado,
+        'en_proceso' => !x.denegado && x.paso >= 2 && x.paso < 8,
+        'facturados' => !x.denegado && x.paso >= 4,
+        'entregados' => !x.denegado && x.paso >= 8,
+        'denegados' => x.denegado,
+        _ => x.estado == claveEst,
+      };
+    }
+
+    bool coincidePaso(PedidoDelPanel x, String clavePaso) {
+      if (clavePaso.isEmpty || clavePaso == 'todos') return true;
+      if (x.estado == clavePaso) return true;
+      return switch (clavePaso) {
+        'autorizar' => x.paso == 1 && !x.denegado,
+        'negociacion' || 'verificar_negociacion' => x.paso == 2 && !x.denegado,
+        'facturacion' || 'facturar' => x.paso == 3 && !x.denegado,
+        'predespacho' || 'apartar' => (x.paso == 4 || x.paso == 5) && !x.denegado,
+        'verificacion' || 'verificar' => x.paso == 6 && !x.denegado,
+        'ruta' => x.paso == 7 && !x.denegado,
+        _ => true,
+      };
+    }
+
+    final filtrados = base.pedidos.where((x) {
+      if (vendNombre.isNotEmpty && x.vendedor.trim().toLowerCase() != vendNombre) return false;
+      if (alc == 'por_hacer') return coincidePaso(x, pasoFiltro);
+      return coincideEstado(x, est);
+    }).toList();
+
+    final datosMod = Map<String, dynamic>.from(aMapa(crudo['datos']));
+    final filtrosMod = Map<String, dynamic>.from(aMapa(datosMod['filtros']))
+      ..['alcance'] = alc
+      ..['estado'] = est
+      ..['periodo'] = per
+      ..['vendedor'] = vendId
+      ..['paso'] = pasoFiltro;
+    datosMod['filtros'] = filtrosMod;
+    final panelFiltrado = MiPanel.fromJson({
+      ...crudo,
+      '_offline': true,
+      'datos': datosMod,
+    });
+    return MiPanel(
+      secciones: panelFiltrado.secciones,
+      pedidos: filtrados,
+      filtros: panelFiltrado.filtros,
+      solicitudes: panelFiltrado.solicitudes,
+      presupuestos: panelFiltrado.presupuestos,
+      descuentos: panelFiltrado.descuentos,
+      asistencias: panelFiltrado.asistencias,
+      miAviso: panelFiltrado.miAviso,
+      convPropia: panelFiltrado.convPropia,
+      pasos: panelFiltrado.pasos,
+      procesoPorHacer: panelFiltrado.procesoPorHacer,
+      trasladosResumen: panelFiltrado.trasladosResumen,
+      inventarioPorHacer: panelFiltrado.inventarioPorHacer,
+      prospectosPorRevisar: panelFiltrado.prospectosPorRevisar,
+      checkinHoy: panelFiltrado.checkinHoy,
+      checkinVehiculos: panelFiltrado.checkinVehiculos,
+      controlDiario: panelFiltrado.controlDiario,
+      lavadoHoy: panelFiltrado.lavadoHoy,
+      averiasAbiertas: panelFiltrado.averiasAbiertas,
+      salidasHoy: panelFiltrado.salidasHoy,
+      checkinEquiposPorHacer: panelFiltrado.checkinEquiposPorHacer,
+      checkinLlavesPorHacer: panelFiltrado.checkinLlavesPorHacer,
+      checkinSupervisorResumen: panelFiltrado.checkinSupervisorResumen,
+      deudasColaboradoresResumen: panelFiltrado.deudasColaboradoresResumen,
+      verificacionPagosTiendaResumen: panelFiltrado.verificacionPagosTiendaResumen,
+      entregasGhmResumen: panelFiltrado.entregasGhmResumen,
+      vehiculosVencidas: panelFiltrado.vehiculosVencidas,
+      revisionPorContactar: panelFiltrado.revisionPorContactar,
+      codigosBarrasSin: panelFiltrado.codigosBarrasSin,
+      tareasResumen: panelFiltrado.tareasResumen,
+      observacionesResumen: panelFiltrado.observacionesResumen,
+      marketingHoy: panelFiltrado.marketingHoy,
+      egresosPorAprobar: panelFiltrado.egresosPorAprobar,
+      agendaPendientesHoy: panelFiltrado.agendaPendientesHoy,
+      porHacerPasos: panelFiltrado.porHacerPasos,
+      estados: panelFiltrado.estados,
+      periodos: panelFiltrado.periodos,
+      puedeSolicitar: panelFiltrado.puedeSolicitar,
+      puedePresupuestar: panelFiltrado.puedePresupuestar,
+      puedeMetas: panelFiltrado.puedeMetas,
+      metaTiendaFranja: panelFiltrado.metaTiendaFranja,
+      favoritos: panelFiltrado.favoritos,
+      tecnoSolo: panelFiltrado.tecnoSolo,
+      tecnoResumen: panelFiltrado.tecnoResumen,
+      esOffline: true,
+      offlineEn: panelFiltrado.offlineEn,
+    );
   }
 
   Future<void> _abrir(PedidoDelPanel x) async {
@@ -1739,6 +1884,7 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
           children: [
             if (p.esOffline) BannerDatosOffline(guardadoEn: p.offlineEn, alReintentar: () => _filtrar(const {})),
+            _bannerColaPedidosOffline(),
             if (p.conFiltros) _filtros(p),
             if (p.pedidos.isEmpty)
               Padding(
@@ -1858,6 +2004,90 @@ class _PedidosDelPanelPantallaState extends State<PedidosDelPanelPantalla> {
             ),
         ],
       ),
+    );
+  }
+
+  Widget _bannerColaPedidosOffline() {
+    final uid = _uidCola;
+    if (uid <= 0) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: ColaPedidosOffline.instancia.cambios,
+      builder: (context, _, __) {
+        final cola = ColaPedidosOffline.instancia.pendientesDe(uid);
+        if (cola.isEmpty) return const SizedBox.shrink();
+        return Container(
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+          decoration: BoxDecoration(
+            color: pal.nocturno ? const Color(0xFF1E3A8A) : const Color(0xFFEFF6FF),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: pal.nocturno ? const Color(0xFF3B82F6) : const Color(0xFFBFDBFE)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Text('⏳', style: TextStyle(fontSize: 18)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${cola.length} solicitud${cola.length == 1 ? '' : 'es'} en cola sin conexión',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: pal.tinta),
+                    ),
+                  ),
+                  FilledButton.tonal(
+                    onPressed: _subiendoCola
+                        ? null
+                        : () async {
+                            setState(() => _subiendoCola = true);
+                            try {
+                              final n = await ColaPedidosOffline.instancia.sincronizar(widget.api, uid, local: _localCola);
+                              if (!context.mounted) return;
+                              if (n > 0) {
+                                avisoCorto(context, '✓ Se enviaron $n solicitud(es).');
+                                _filtrar(const {});
+                              } else {
+                                avisoCorto(context, 'Aún sin conexión para enviar.', mal: true);
+                              }
+                            } finally {
+                              if (mounted) setState(() => _subiendoCola = false);
+                            }
+                          },
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    ),
+                    child: Text(_subiendoCola ? 'Enviando…' : 'Enviar ahora', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  ),
+                ],
+              ),
+              for (final item in cola.take(4))
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Row(
+                    children: [
+                      Text(item.iconoTipo, style: const TextStyle(fontSize: 13)),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          '${item.etiquetaTipo} · ${item.clienteNombre.isEmpty ? 'Cliente' : item.clienteNombre}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.tinta2),
+                        ),
+                      ),
+                      Text(
+                        usd(item.totalEstimado),
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.tinta, fontFeatures: const [FontFeature.tabularFigures()]),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -2197,6 +2427,209 @@ class _Fila extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Botón rápido en la barra superior de Mi panel para descargar o actualizar manualmente el material sin conexión
+/// en cualquier momento del día (aparte de las descargas automáticas programadas de las 12:00 p. m. y 1:00 a. m.).
+class _BotonOfflineMiPanel extends StatelessWidget {
+  const _BotonOfflineMiPanel();
+
+  String _horaLegible(String? iso) {
+    if (iso == null || iso.isEmpty) return '';
+    final dt = DateTime.tryParse(iso)?.toLocal();
+    if (dt == null) return '';
+    final hh = dt.hour % 12 == 0 ? 12 : dt.hour % 12;
+    final mm = dt.minute.toString().padLeft(2, '0');
+    final ap = dt.hour < 12 ? 'a. m.' : 'p. m.';
+    final hoy = DateTime.now();
+    final esHoy = dt.year == hoy.year && dt.month == hoy.month && dt.day == hoy.day;
+    return esHoy ? 'hoy $hh:$mm $ap' : '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} $hh:$mm $ap';
+  }
+
+  ChatsEstado? _chatsOpcionales(BuildContext context) {
+    try {
+      return Provider.of<ChatsEstado?>(context, listen: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _abrirHoja(BuildContext context) {
+    final app = context.read<AppEstado>();
+    final chats = _chatsOpcionales(context);
+    final uid = app.arranque?.usuarioId ?? 0;
+    SincronizadorOffline.instancia.cargarPreferencia(app.local, usuarioId: uid);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      backgroundColor: pal.tarjeta,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (hoja) => ListenableBuilder(
+        listenable: Listenable.merge([
+          SincronizadorOffline.instancia,
+          ColaPedidosOffline.instancia.cambios,
+          ColaPredespachoOffline.instancia.cambios,
+        ]),
+        builder: (hoja, _) {
+          final sync = SincronizadorOffline.instancia;
+          final hora = _horaLegible(sync.ultimaSincronizacionIso);
+          final resumen = sync.ultimoResumen ?? '';
+          final pedCola = ColaPedidosOffline.instancia.pendientesDe(uid).length;
+          final preCola = ColaPredespachoOffline.instancia.pendientesDe(uid).length;
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 2, 18, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: pal.claro(const Color(0xFFDCFCE7)),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Icon(Icons.cloud_sync_rounded, color: pal.oscuro(const Color(0xFF15803D)), size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Material sin conexión', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+                            Text(
+                              'Automático en Wi-Fi: 12:00 p. m. y 1:00 a. m.',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.gris),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: pal.claro(const Color(0xFFF8FAFC)),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: pal.borde),
+                    ),
+                    child: Text(
+                      resumen.isNotEmpty
+                          ? '${hora.isNotEmpty ? 'Última descarga ($hora): ' : ''}$resumen'
+                          : 'Aún no has descargado el paquete completo hoy. Puedes actualizarlo manualmente cuando quieras.',
+                      style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35),
+                    ),
+                  ),
+                  if (pedCola > 0 || preCola > 0) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: pal.claro(const Color(0xFFFEF3C7)),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'En cola por subir: ${[
+                                if (pedCola > 0) '$pedCola pedido(s)',
+                                if (preCola > 0) '$preCola predespacho(s)',
+                              ].join(' · ')}',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF92400E))),
+                            ),
+                          ),
+                          if (chats != null)
+                            TextButton(
+                              onPressed: () => chats.vaciarCola(),
+                              child: const Text('Subir ya'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 14),
+                  if (sync.descargando) ...[
+                    Text(
+                      sync.etapaActual.isEmpty ? 'Descargando material…' : sync.etapaActual,
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta),
+                    ),
+                    const SizedBox(height: 6),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(5),
+                      child: LinearProgressIndicator(value: sync.progreso, minHeight: 6),
+                    ),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      onPressed: () => sync.detener(),
+                      icon: const Icon(Icons.stop_circle_outlined, size: 18),
+                      label: const Text('Detener descarga'),
+                    ),
+                  ] else
+                    FilledButton.icon(
+                      key: const ValueKey('btn_mipanel_descargar_offline'),
+                      onPressed: app.arranque == null
+                          ? null
+                          : () {
+                              sync.descargarAhora(
+                                api: app.api,
+                                local: app.local,
+                                arranque: app.arranque,
+                                chats: chats,
+                              );
+                            },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF16A34A),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 46),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      icon: const Icon(Icons.cloud_download_rounded, size: 20),
+                      label: const Text('Descargar material offline ahora', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: SincronizadorOffline.instancia,
+      builder: (context, _) {
+        final sync = SincronizadorOffline.instancia;
+        return IconButton(
+          key: const ValueKey('mipanel_icono_offline'),
+          tooltip: 'Material sin conexión',
+          onPressed: () => _abrirHoja(context),
+          icon: sync.descargando
+              ? SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(
+                    value: sync.progreso,
+                    strokeWidth: 2.3,
+                    color: const Color(0xFF16A34A),
+                  ),
+                )
+              : Icon(
+                  sync.ultimaSincronizacionIso != null ? Icons.cloud_done_outlined : Icons.cloud_download_outlined,
+                  color: pal.tinta,
+                ),
+        );
+      },
     );
   }
 }

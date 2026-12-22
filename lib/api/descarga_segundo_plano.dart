@@ -25,6 +25,7 @@ class DescargaSegundoPlano {
 
   bool _escuchando = false;
   VoidCallback? alDetener;
+  VoidCallback? alDispararHorario;
 
   void _asegurarEscucha() {
     if (_escuchando || modoPrueba) return;
@@ -32,8 +33,22 @@ class DescargaSegundoPlano {
     _canal.setMethodCallHandler((call) async {
       if (call.method == 'detener') {
         alDetener?.call();
+      } else if (call.method == 'horario') {
+        alDispararHorario?.call();
       }
     });
+  }
+
+  Future<void> programarHorario({required bool activo}) async {
+    if (modoPrueba) return;
+    _asegurarEscucha();
+    try {
+      await _canal.invokeMethod<void>('programarHorario', {'activo': activo});
+    } on MissingPluginException {
+      // Fuera de Android.
+    } on PlatformException {
+      // Ignorado.
+    } catch (_) {}
   }
 
   Future<void> iniciar({
@@ -101,5 +116,6 @@ class DescargaSegundoPlano {
     ultimoDetallePrueba = '';
     ultimoPorcentajePrueba = -1;
     alDetener = null;
+    alDispararHorario = null;
   }
 }

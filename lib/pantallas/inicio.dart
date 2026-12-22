@@ -92,8 +92,14 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     RedTelefono.instancia.iniciarEscucha();
     RedTelefono.instancia.enWifiActual.addListener(_alCambiarWifi);
     RedTelefono.instancia.conectadoActual.addListener(_alCambiarConexion);
+    SincronizadorOffline.instancia.programarHorarios(
+      api: context.read<AppEstado>().api,
+      local: context.read<AppEstado>().local,
+      leerArranque: () => mounted ? context.read<AppEstado>().arranque : null,
+      leerChats: () => mounted ? context.read<ChatsEstado>() : null,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) => _avisoDeCuenta());
-    // Dispara la preparación offline en Wi-Fi sin quedar bloqueado por el modal de Novedades ni la búsqueda de versión.
+    // Revisa si estamos dentro del turno automático (12:00 p. m. o 1:00 a. m.); fuera de esas horas no lanza barra sola.
     Future<void>.delayed(const Duration(milliseconds: 1200), _sincronizarOfflineWifi);
     // Al rato de abrir, como Xuper: lo nuevo si se acaba de actualizar y luego, ¿hay versión nueva? (fase 8).
     Future<void>.delayed(const Duration(seconds: 3), _alAbrir);
@@ -191,6 +197,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
     CompartirEntrante.instancia.actual.removeListener(_alCompartir);
     RedTelefono.instancia.enWifiActual.removeListener(_alCambiarWifi);
     RedTelefono.instancia.conectadoActual.removeListener(_alCambiarConexion);
+    SincronizadorOffline.instancia.cancelarHorarios();
     _chatsDeAtajos?.removeListener(_alCambiarChats);
     _atajos.cerrar();
     _campana.dispose();

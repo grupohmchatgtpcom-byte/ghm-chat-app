@@ -17,6 +17,7 @@ import '../api/conteos_offline.dart';
 import '../api/fotos.dart';
 import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
+import '../api/predespacho_offline.dart';
 import '../api/sesion.dart';
 import '../api/sincronizador_offline.dart';
 import '../api/ubicacion_en_vivo.dart';
@@ -173,6 +174,7 @@ class AppEstado extends ChangeNotifier {
     unawaited(ColaVisitasOffline.instancia.cargar(arranque!.usuarioId, local: local));
     unawaited(ColaCobrosOffline.instancia.cargar(arranque!.usuarioId, local: local));
     unawaited(ColaCheckinDiarioOffline.instancia.cargar(arranque!.usuarioId, local: local));
+    unawaited(ColaPredespachoOffline.instancia.cargar(arranque!.usuarioId, local: local));
     await local?.guardar(_claveArranque, jsonEncode(j));
     await _recordar(cuenta.usuario);
     avisoCuenta = null;
@@ -276,6 +278,7 @@ class AppEstado extends ChangeNotifier {
       unawaited(ColaVisitasOffline.instancia.cargar(guardado.usuarioId, local: local));
       unawaited(ColaCobrosOffline.instancia.cargar(guardado.usuarioId, local: local));
       unawaited(ColaCheckinDiarioOffline.instancia.cargar(guardado.usuarioId, local: local));
+      unawaited(ColaPredespachoOffline.instancia.cargar(guardado.usuarioId, local: local));
       fase = Fase.lista;
       notifyListeners();
       AvisosPush.instancia.iniciar(api);
@@ -440,6 +443,7 @@ class AppEstado extends ChangeNotifier {
     await ColaVisitasOffline.instancia.borrarTodo();
     await ColaCobrosOffline.instancia.borrarTodo();
     await ColaCheckinDiarioOffline.instancia.borrarTodo();
+    await ColaPredespachoOffline.instancia.borrarTodo();
     api.token = null;
     arranque = null;
     _faltaArranque = false;

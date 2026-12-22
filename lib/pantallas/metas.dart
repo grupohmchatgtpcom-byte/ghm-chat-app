@@ -88,6 +88,16 @@ class _MetasPantallaState extends State<MetasPantalla> {
 
   Future<void> _iniciar() async {
     setState(() => _error = null);
+    final cacheIni = await widget.api.leerCache('/mi-panel/metas/inicio');
+    if (cacheIni != null && _periodos.isEmpty) {
+      _periodos = aListaDeMapas(cacheIni['periodos']).map((p) => (clave: txt(p, 'clave'), nombre: txt(p, 'nombre'))).toList();
+      _opciones = aListaDeMapas(cacheIni['opciones']).map((o) => (id: aInt(o['id']), nombre: txt(o, 'nombre'))).toList();
+      _yo = aInt(cacheIni['yo']);
+      _filtros = aBool(cacheIni['filtros']);
+      _hoy = txt(cacheIni, 'hoy');
+      _vendedor = aInt(cacheIni['inicial']) > 0 ? aInt(cacheIni['inicial']) : _yo;
+      _periodo = _periodos.isEmpty ? '' : _periodos.first.clave;
+    }
     try {
       final r = exigirExito(await widget.api.get('/mi-panel/metas/inicio'));
       _periodos = aListaDeMapas(r['periodos']).map((p) => (clave: txt(p, 'clave'), nombre: txt(p, 'nombre'))).toList();
@@ -99,25 +109,48 @@ class _MetasPantallaState extends State<MetasPantalla> {
       _periodo = _periodos.isEmpty ? '' : _periodos.first.clave;
       await _cargar();
     } on ApiError catch (e) {
+      if (_periodos.isNotEmpty) {
+        await _cargar();
+        return;
+      }
       if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
     }
   }
 
   Future<void> _cargar() async {
+    final query = {
+      'vendedor': '$_vendedor',
+      if (_periodo.isNotEmpty) 'periodo': _periodo,
+    };
+    if (_d == null) {
+      final cache = await widget.api.leerCache('/mi-panel/metas/datos', query: query);
+      if (cache != null && mounted && _d == null) {
+        setState(() => _d = cache);
+      }
+    }
     setState(() {
       _cargando = true;
       _error = null;
     });
     try {
-      final r = exigirExito(await widget.api.get('/mi-panel/metas/datos', query: {
-        'vendedor': '$_vendedor',
-        if (_periodo.isNotEmpty) 'periodo': _periodo,
-      }));
+      final r = exigirExito(await widget.api.get('/mi-panel/metas/datos', query: query));
       if (!mounted) return;
       setState(() => _d = r);
       if (_vendedor == _yo) _cargarComisiones();
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (_d != null) {
+        // Conserva los datos ya mostrados en pantalla si cambió a un vendedor/período que no estaba descargado offline.
+        final vendCargado = aInt(aMapa(_d!['vendedor'])['id']);
+        final perCargado = txt(aMapa(_d!['periodo']), 'clave');
+        setState(() {
+          if (vendCargado > 0) _vendedor = vendCargado;
+          if (perCargado.isNotEmpty && _periodos.any((p) => p.clave == perCargado)) _periodo = perCargado;
+        });
+        avisoCorto(context, e.sinRed ? '${e.avisoCorto}: ese filtro aún no está descargado.' : e.mensaje, mal: true);
+      } else {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      }
     }
     if (mounted) setState(() => _cargando = false);
   }

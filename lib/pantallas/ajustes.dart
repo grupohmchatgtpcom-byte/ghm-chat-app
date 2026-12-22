@@ -149,15 +149,15 @@ class _BloqueOfflineState extends State<_BloqueOffline> {
                 : 'Toca para preparar todo el material ahora');
         return GrupoAjustes(
           titulo: 'Modo sin conexión',
-          pie: 'Cuando abras GHM Chat conectado a una red Wi-Fi, la app descargará automáticamente menús, tableros, ruta del día, clientes, pedidos y tus almacenes del catálogo.',
+          pie: 'Como WhatsApp, el material offline se descarga automáticamente por Wi-Fi a las 12:00 del mediodía y a la 1:00 a. m. (menús, proceso, predespacho, pedidos, ventas, metas, ruta, cobros y catálogo). El resto del día puedes actualizarlo manualmente cuando quieras.',
           hijos: [
             FilaAjuste(
               icono: Icons.wifi_rounded,
               color: const Color(0xFF0EA5E9),
-              titulo: 'Descargar material offline',
+              titulo: 'Descarga automática (12:00 p. m. y 1:00 a. m.)',
               subtitulo: sync.activo
-                  ? 'Encendido · descarga automática al abrir en Wi-Fi'
-                  : 'Apagado · solo guarda lo que vayas abriendo',
+                  ? 'Encendido · automático en Wi-Fi a las 12:00 p. m. y 1:00 a. m.'
+                  : 'Apagado · solo descarga manual y lo que vayas abriendo',
               alTocar: () => sync.ponerActivo(
                 !sync.activo,
                 local: app.local,

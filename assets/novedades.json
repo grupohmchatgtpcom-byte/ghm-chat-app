@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.0.1",
+    "build": 127,
+    "fecha": "2026-12-22",
+    "novedades": [
+      {
+        "emoji": "☁️",
+        "titulo": "Descargas offline programadas (12:00 p. m. y 1:00 a. m.) y más rápidas",
+        "texto": "El material sin conexión se descarga automáticamente por Wi-Fi a las 12:00 del mediodía y a la 1:00 a. m. con paralelización rápida y fotos deduplicadas, y puedes actualizarlo manualmente cuando quieras desde Mi panel o Ajustes."
+      },
+      {
+        "emoji": "📦",
+        "titulo": "Predespacho, Proceso de facturación y Pedidos sin conexión",
+        "texto": "Marca productos y toma fotos de factura y mercancía en Predespacho (pedidos y transferencias) aunque no tengas señal para envío automático al reconectar, con filtros y búsqueda local en Proceso y Pedidos."
+      },
+      {
+        "emoji": "📈",
+        "titulo": "Ventas, Metas con comisiones y TECNOGHM en modo offline",
+        "texto": "Consulta Ventas por Día, Mes y Año con búsqueda local de facturas, Metas con tu cálculo de comisiones y las pantallas de TECNOGHM aun sin cobertura."
+      },
+      {
+        "emoji": "👤",
+        "titulo": "Nuevo cliente desde Visitas → Clientes",
+        "texto": "Registra clientes nuevos en tu cartera directo desde el botón flotante de Clientes y guárdalos o inicia su visita de inmediato."
+      }
+    ]
+  },
+  {
     "version": "1.0.0",
     "build": 126,
     "fecha": "2026-12-21",

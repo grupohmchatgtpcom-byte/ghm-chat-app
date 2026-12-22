@@ -123,6 +123,9 @@
             android:foregroundServiceType="dataSync"
             android:stopWithTask="false" />
         <receiver
+            android:name=".DescargaOfflineHorarioReceiver"
+            android:exported="false" />
+        <receiver
             android:name=".UbicacionVivoArranque"
             android:exported="false">
             <intent-filter>

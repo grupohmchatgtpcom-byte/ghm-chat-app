@@ -39,6 +39,7 @@ class MainActivity : FlutterActivity() {
         // Lo compartido sigue copiándose; lo leerá la próxima (`estado`), no este motor que se va.
         if (Compartidos.alCambiar === avisoCompartido) Compartidos.alCambiar = null
         if (DescargaOfflineService.alPedirDetener === avisoDetenerDescarga) DescargaOfflineService.alPedirDetener = null
+        if (DescargaOfflineService.alDispararHorario === avisoHorarioDescarga) DescargaOfflineService.alDispararHorario = null
         escucharRed(false)
         super.onDestroy()
     }
@@ -655,15 +656,24 @@ class MainActivity : FlutterActivity() {
     }
 
     private var avisoDetenerDescarga: (() -> Unit)? = null
+    private var avisoHorarioDescarga: (() -> Unit)? = null
 
     /** Servicio en primer plano estilo copia de seguridad de WhatsApp (`ghm.chat/descarga_offline`). */
     private fun descargaEnSegundoPlano(flutterEngine: FlutterEngine) {
         val canal = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/descarga_offline")
         val aviso: () -> Unit = { runOnUiThread { canal.invokeMethod("detener", null) } }
+        val avisoHorario: () -> Unit = { runOnUiThread { canal.invokeMethod("horario", null) } }
         avisoDetenerDescarga = aviso
+        avisoHorarioDescarga = avisoHorario
         DescargaOfflineService.alPedirDetener = aviso
+        DescargaOfflineService.alDispararHorario = avisoHorario
         canal.setMethodCallHandler { llamada, resultado ->
             when (llamada.method) {
+                "programarHorario" -> {
+                    val activar = llamada.argument<Boolean>("activo") != false
+                    DescargaOfflineService.programarProximaAlarma(this, activar)
+                    resultado.success(null)
+                }
                 "iniciar" -> {
                     escucharRed(true)
                     DescargaOfflineService.iniciarOActualizar(

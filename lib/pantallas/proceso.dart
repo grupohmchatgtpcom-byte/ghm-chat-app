@@ -2,16 +2,19 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/avisos_push.dart';
 import '../api/bandeja_avisos.dart';
 import '../api/cache_offline.dart';
+import '../api/predespacho_offline.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/soportes_pedido.dart';
+import '../ui/texto_con_formato.dart' show normalNombre;
 import '../ui/reportar_problema_predespacho.dart';
 import '../ui/traslado_comun.dart';
 import 'armar_ruta.dart';
@@ -129,7 +132,17 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> with WidgetsBindingOb
     if (estado == AppLifecycleState.resumed && mounted && (ModalRoute.of(context)?.isCurrent ?? false)) _cargar();
   }
 
+  int get _uidCola {
+    final u = widget.api.cacheOffline?.usuarioActual ?? 0;
+    return u > 0 ? u : (ColaPredespachoOffline.enModoPrueba ? 1 : 0);
+  }
+
+  AlmacenLocal? get _localCola => widget.api.cacheOffline?.almacen;
+
   Future<void> _cargar() async {
+    if (_uidCola > 0) {
+      unawaited(ColaPredespachoOffline.instancia.cargar(_uidCola, local: _localCola));
+    }
     if (_inicio == null) {
       final cache = await widget.api.leerCache('/mi-panel/proceso/inicio');
       if (cache != null && mounted && _inicio == null) {
@@ -178,6 +191,7 @@ class _ProcesoPantallaState extends State<ProcesoPantalla> with WidgetsBindingOb
                 padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
                 children: [
                   if (esRespuestaOffline(i)) BannerDatosOffline(guardadoEn: fechaRespuestaOffline(i), alReintentar: _cargar),
+                  _BannerColaPredespacho(api: widget.api, uid: _uidCola, local: _localCola, alSincronizar: _cargar),
                   // Las rutas de quien mira, por lo que les falta: aceptar, cargar o entregar (12 nov 2026). Es lo primero
                   // que tiene que hacer.
                   if (misRutas.isNotEmpty) ...[
@@ -471,12 +485,21 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   final _pedidos = <Map<String, dynamic>>[];
   bool _hayMas = false;
   bool _cargando = false;
+  bool _esOffline = false;
+  String _offlineEn = '';
   String? _error;
   Map<String, dynamic> _conteos = const {};
   int _pedido = 0;
 
   /// Sin ninguna no hay a cuál asignar.
   int _rutasAbiertas = 0;
+
+  int get _uidCola {
+    final u = widget.api.cacheOffline?.usuarioActual ?? 0;
+    return u > 0 ? u : (ColaPredespachoOffline.enModoPrueba ? 1 : 0);
+  }
+
+  AlmacenLocal? get _localCola => widget.api.cacheOffline?.almacen;
 
   String get _clave => txt(widget.paso, 'clave');
   bool get _esCot => _clave == 'cotizaciones';
@@ -513,6 +536,9 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
   void initState() {
     super.initState();
     _conteos = aMapa(widget.inicio['conteos']);
+    if (_uidCola > 0) {
+      unawaited(ColaPredespachoOffline.instancia.cargar(_uidCola, local: _localCola));
+    }
     _cargar();
   }
 
@@ -551,6 +577,8 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
           _pedidos.addAll(aListaDeMapas(cache['pedidos']));
           _hayMas = aBool(cache['hay_mas']);
           _rutasAbiertas = aInt(cache['rutas_abiertas']);
+          _esOffline = esRespuestaOffline(cache);
+          _offlineEn = fechaRespuestaOffline(cache);
           _conteos = cache['conteos_vista'] is Map<String, dynamic> ? cache['conteos_vista'] as Map<String, dynamic> : aMapa(cache['conteos']);
         });
       }
@@ -567,14 +595,83 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         _pedidos.addAll(aListaDeMapas(r['pedidos']));
         _hayMas = aBool(r['hay_mas']);
         _rutasAbiertas = aInt(r['rutas_abiertas']);
+        _esOffline = esRespuestaOffline(r);
+        _offlineEn = fechaRespuestaOffline(r);
         _conteos = r['conteos_vista'] is Map<String, dynamic> ? r['conteos_vista'] as Map<String, dynamic> : aMapa(r['conteos']);
       });
     } on ApiError catch (e) {
+      if (e.sinRed && !mas) {
+        final respaldo = await _filtrarDesdeCacheBase();
+        if (respaldo != null && mounted && mia == _pedido) {
+          setState(() {
+            _pedidos
+              ..clear()
+              ..addAll(respaldo.pedidos);
+            _hayMas = false;
+            _esOffline = true;
+            _offlineEn = respaldo.guardadoEn;
+            _error = null;
+          });
+          if (mounted && mia == _pedido) setState(() => _cargando = false);
+          return;
+        }
+      }
       if (mounted && mia == _pedido && _pedidos.isEmpty) {
         setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
       }
     }
     if (mounted && mia == _pedido) setState(() => _cargando = false);
+  }
+
+  /// Si sin internet buscan texto o cambian el filtro Todo / Pedidos / Transferencias sobre una vista ya descargada,
+  /// filtra en memoria sobre la lista base cacheada de ese paso y pestaña.
+  Future<({List<Map<String, dynamic>> pedidos, String guardadoEn})?> _filtrarDesdeCacheBase() async {
+    final candidatosQuery = <Map<String, String>>[
+      {
+        'paso': _clave,
+        'vista': _vista,
+        'desde': '0',
+        'periodo': 'todo',
+        if (_traslados && !_esCot) 'clase': 'todos',
+      },
+      {
+        'paso': _clave,
+        'vista': _vista,
+        'desde': '0',
+        'periodo': 'todo',
+      },
+    ];
+    Map<String, dynamic>? base;
+    for (final q in candidatosQuery) {
+      base = await widget.api.leerCache('/mi-panel/proceso/datos', query: q);
+      if (base != null) break;
+    }
+    if (base == null) return null;
+    final aguja = normalNombre(_buscar.text.trim());
+    final filtrados = <Map<String, dynamic>>[];
+    for (final p in aListaDeMapas(base['pedidos'])) {
+      final claseItem = txt(p, 'clase');
+      if (_traslados && !_esCot) {
+        if (_clase == 'pedidos' && claseItem == 'traslado') continue;
+        if (_clase == 'traslados' && claseItem != 'traslado') continue;
+      }
+      if (aguja.isNotEmpty) {
+        final tr = aMapa(p['traslado']);
+        final pajar = normalNombre([
+          txt(p, 'folio'),
+          txt(p, 'factura'),
+          txt(p, 'cliente'),
+          txt(p, 'vendedor'),
+          txt(p, 'chofer'),
+          txt(p, 'direccion'),
+          txt(tr, 'origen'),
+          txt(tr, 'destino'),
+        ].join(' '));
+        if (!pajar.contains(aguja)) continue;
+      }
+      filtrados.add(p);
+    }
+    return (pedidos: filtrados, guardadoEn: fechaRespuestaOffline(base));
   }
 
   Future<void> _elegirPeriodo(String p) async {
@@ -768,6 +865,9 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(14, 8, 14, 30),
           children: [
+            if (_esOffline) BannerDatosOffline(guardadoEn: _offlineEn, alReintentar: _cargar),
+            if (_clave == 'predespacho')
+              _BannerColaPredespacho(api: widget.api, uid: _uidCola, local: _localCola, alSincronizar: _cargar),
             if (vistas.length > 1)
               Container(
                 padding: const EdgeInsets.all(3),
@@ -893,18 +993,30 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
                     },
                   )
                 else if (txt(p, 'clase') == 'traslado')
-                  _TrasladoDelProceso(p: p, hayRutasAbiertas: _rutasAbiertas > 0, alAccion: (a) => _accion(a, p))
+                  ValueListenableBuilder<int>(
+                    valueListenable: ColaPredespachoOffline.instancia.cambios,
+                    builder: (context, _, __) => _TrasladoDelProceso(
+                      p: p,
+                      hayRutasAbiertas: _rutasAbiertas > 0,
+                      predespachoOffline: ColaPredespachoOffline.instancia.buscar(_uidCola, esTraslado: true, entidadId: aInt(p['id'])),
+                      alAccion: (a) => _accion(a, p),
+                    ),
+                  )
                 else
-                  _PedidoDelProceso(
-                    p: p,
-                    enRuta: _clave == 'ruta' || _vista == 'por_asignar',
-                    hayRutasAbiertas: _rutasAbiertas > 0,
-                    alAccion: (a) => _accion(a, p),
-                    alFicha: () async {
-                      await abrirFichaPedido(context, widget.api, pedidoId: aInt(p['id']), conv: _conv);
-                      if (mounted) _cargar();
-                    },
-                    alComentar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: aInt(p['id']), titulo: 'Pedido ${txt(p, 'folio')}'),
+                  ValueListenableBuilder<int>(
+                    valueListenable: ColaPredespachoOffline.instancia.cambios,
+                    builder: (context, _, __) => _PedidoDelProceso(
+                      p: p,
+                      enRuta: _clave == 'ruta' || _vista == 'por_asignar',
+                      hayRutasAbiertas: _rutasAbiertas > 0,
+                      predespachoOffline: ColaPredespachoOffline.instancia.buscar(_uidCola, esTraslado: false, entidadId: aInt(p['id'])),
+                      alAccion: (a) => _accion(a, p),
+                      alFicha: () async {
+                        await abrirFichaPedido(context, widget.api, pedidoId: aInt(p['id']), conv: _conv, snapshotInicial: p);
+                        if (mounted) _cargar();
+                      },
+                      alComentar: () => abrirComentarios(context, widget.api, tipo: 'pedido', id: aInt(p['id']), titulo: 'Pedido ${txt(p, 'folio')}'),
+                    ),
                   ),
               if (_hayMas)
                 OutlinedButton(
@@ -920,11 +1032,20 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
 }
 
 class _PedidoDelProceso extends StatelessWidget {
-  const _PedidoDelProceso({required this.p, required this.enRuta, required this.hayRutasAbiertas, required this.alAccion, required this.alFicha, required this.alComentar});
+  const _PedidoDelProceso({
+    required this.p,
+    required this.enRuta,
+    required this.hayRutasAbiertas,
+    this.predespachoOffline,
+    required this.alAccion,
+    required this.alFicha,
+    required this.alComentar,
+  });
 
   final Map<String, dynamic> p;
   final bool enRuta;
   final bool hayRutasAbiertas;
+  final PredespachoPendiente? predespachoOffline;
   final void Function(String accion) alAccion;
   final VoidCallback alFicha;
   final VoidCallback alComentar;
@@ -960,6 +1081,12 @@ class _PedidoDelProceso extends StatelessWidget {
       if (aBool(p['por_direccion'])) const Pastilla('🏛️ Espera a Dirección', fondo: Color(0xFFFEE2E2), letra: Color(0xFFB91C1C)),
       if (txt(p, 'chofer').isNotEmpty) Pastilla('👤 ${txt(p, 'chofer')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
       if (txt(p, 'factura').isNotEmpty) Pastilla('🧾 ${txt(p, 'factura')}', fondo: const Color(0xFFDCFCE7), letra: const Color(0xFF15803D)),
+      if (predespachoOffline != null)
+        Pastilla(
+          predespachoOffline!.confirmar ? '⏳ Predespacho listo · por subir' : '💾 Avance guardado offline',
+          fondo: predespachoOffline!.confirmar ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+          letra: predespachoOffline!.confirmar ? const Color(0xFF166534) : const Color(0xFF92400E),
+        ),
     ];
     final mapa = aBool(p['oficina']) ? '' : txt(p, 'mapa');
     return Container(
@@ -1175,10 +1302,11 @@ class _SelloEntregado extends StatelessWidget {
 /// hoja sin nada que hacer (en la web, «Ver en Transferencias», que con el token no se abre). Nunca lleva el `tipo` de un
 /// pedido: saldría como POP o «0 al cliente».
 class _TrasladoDelProceso extends StatelessWidget {
-  const _TrasladoDelProceso({required this.p, required this.hayRutasAbiertas, required this.alAccion});
+  const _TrasladoDelProceso({required this.p, required this.hayRutasAbiertas, this.predespachoOffline, required this.alAccion});
 
   final Map<String, dynamic> p;
   final bool hayRutasAbiertas;
+  final PredespachoPendiente? predespachoOffline;
   final void Function(String accion) alAccion;
 
   @override
@@ -1210,6 +1338,12 @@ class _TrasladoDelProceso extends StatelessWidget {
     final chips = <Widget>[
       if (txt(p, 'chofer').isNotEmpty) Pastilla('👤 ${txt(p, 'chofer')}', fondo: const Color(0xFFF1F5F9), letra: const Color(0xFF475569)),
       if (ruta != null) Pastilla('🚚 Ruta · ${txt(ruta, 'nombre')}', fondo: const Color(0xFFDBEAFE), letra: const Color(0xFF1D4ED8)),
+      if (predespachoOffline != null)
+        Pastilla(
+          predespachoOffline!.confirmar ? '⏳ Predespacho listo · por subir' : '💾 Avance guardado offline',
+          fondo: predespachoOffline!.confirmar ? const Color(0xFFDCFCE7) : const Color(0xFFFEF3C7),
+          letra: predespachoOffline!.confirmar ? const Color(0xFF166534) : const Color(0xFF92400E),
+        ),
     ];
     final estiloBoton = FilledButton.styleFrom(minimumSize: const Size(0, 40), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)));
     return Semantics(
@@ -1467,6 +1601,119 @@ class _CotizacionDelProceso extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _BannerColaPredespacho extends StatefulWidget {
+  const _BannerColaPredespacho({
+    required this.api,
+    required this.uid,
+    required this.local,
+    required this.alSincronizar,
+  });
+
+  final Api api;
+  final int uid;
+  final AlmacenLocal? local;
+  final VoidCallback alSincronizar;
+
+  @override
+  State<_BannerColaPredespacho> createState() => _BannerColaPredespachoState();
+}
+
+class _BannerColaPredespachoState extends State<_BannerColaPredespacho> {
+  bool _subiendo = false;
+
+  Future<void> _subir() async {
+    if (_subiendo || widget.uid <= 0) return;
+    setState(() => _subiendo = true);
+    try {
+      final n = await ColaPredespachoOffline.instancia.sincronizar(
+        widget.api,
+        widget.uid,
+        local: widget.local,
+      );
+      if (!mounted) return;
+      if (n > 0) {
+        avisoCorto(context, '✓ Se sincronizaron $n predespacho(s).');
+        widget.alSincronizar();
+      } else {
+        final rem = ColaPredespachoOffline.instancia.pendientesDe(widget.uid);
+        final err = rem.map((x) => x.ultimoError).whereType<String>().firstOrNull;
+        avisoCorto(
+          context,
+          err != null && err.isNotEmpty ? err : 'Aún sin conexión para subir los predespachos.',
+          mal: true,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _subiendo = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.uid <= 0) return const SizedBox.shrink();
+    return ValueListenableBuilder<int>(
+      valueListenable: ColaPredespachoOffline.instancia.cambios,
+      builder: (context, _, __) {
+        final cola = ColaPredespachoOffline.instancia.pendientesDe(widget.uid);
+        if (cola.isEmpty) return const SizedBox.shrink();
+        final confirmados = cola.where((x) => x.confirmar).length;
+        final borradores = cola.length - confirmados;
+        final resumen = [
+          if (confirmados > 0) '$confirmados listo${confirmados == 1 ? '' : 's'} para enviar',
+          if (borradores > 0) '$borradores avance${borradores == 1 ? '' : 's'} guardado${borradores == 1 ? '' : 's'}',
+        ].join(' · ');
+        return Container(
+          key: const ValueKey('banner_cola_predespacho_offline'),
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+          decoration: BoxDecoration(
+            color: pal.nocturno ? const Color(0xFF064E3B) : const Color(0xFFECFDF5),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: pal.nocturno ? const Color(0xFF059669) : const Color(0xFFA7F3D0)),
+          ),
+          child: Row(
+            children: [
+              const Text('📦', style: TextStyle(fontSize: 20)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Predespacho sin conexión ($resumen)',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: pal.nocturno ? const Color(0xFFD1FAE5) : const Color(0xFF065F46),
+                      ),
+                    ),
+                    Text(
+                      'Se subirán automáticamente con sus fotos al volver la señal.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: pal.nocturno ? const Color(0xFFA7F3D0) : const Color(0xFF047857),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.tonal(
+                onPressed: _subiendo ? null : _subir,
+                style: FilledButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                ),
+                child: Text(_subiendo ? 'Subiendo…' : 'Subir ahora', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

@@ -276,6 +276,7 @@ class _VentasPantallaState extends State<VentasPantalla> {
 
   // Las facturas: de 40 en 40, con la búsqueda.
   final _fac = <Map<String, dynamic>>[];
+  final _facBaseOffline = <Map<String, dynamic>>[];
   int _facPagina = 0;
   int _facTotal = 0;
   double _facSuma = 0;
@@ -305,6 +306,13 @@ class _VentasPantallaState extends State<VentasPantalla> {
 
   Future<void> _iniciar() async {
     setState(() => _error = null);
+    final cacheIni = await widget.api.leerCache('/mi-panel/ventas/inicio');
+    if (cacheIni != null && !_iniciado) {
+      _hoy = txt(cacheIni, 'hoy');
+      _verFacturas = aBool(cacheIni['facturas']);
+      _parcial = aBool(cacheIni['parcial']);
+      _iniciado = true;
+    }
     try {
       final r = exigirExito(await widget.api.get('/mi-panel/ventas/inicio'));
       _hoy = txt(r, 'hoy');
@@ -313,6 +321,10 @@ class _VentasPantallaState extends State<VentasPantalla> {
       _iniciado = true;
       await _cargar();
     } on ApiError catch (e) {
+      if (_iniciado) {
+        await _cargar();
+        return;
+      }
       if (mounted) setState(() => _error = _mensaje(e));
     }
   }
@@ -331,9 +343,21 @@ class _VentasPantallaState extends State<VentasPantalla> {
   Future<void> _cargar() async {
     if (!_iniciado) return _iniciar();
     final mia = ++_peticion;
+    final query = _query();
+    if (_d == null) {
+      final cache = await widget.api.leerCache('/mi-panel/ventas/datos', query: query);
+      if (cache != null && mounted && mia == _peticion && _d == null) {
+        final pCache = aMapa(cache['periodo']);
+        setState(() {
+          _d = cache;
+          if (txt(pCache, 'periodo').isNotEmpty) _periodo = txt(pCache, 'periodo');
+          if (_periodo != 'rango' && txt(pCache, 'ref').isNotEmpty) _ref = txt(pCache, 'ref');
+        });
+      }
+    }
     setState(() => _cargando = true);
     try {
-      final r = exigirExito(await widget.api.get('/mi-panel/ventas/datos', query: _query()));
+      final r = exigirExito(await widget.api.get('/mi-panel/ventas/datos', query: query));
       if (!mounted || mia != _peticion) return;
       final p = aMapa(r['periodo']);
       setState(() {
@@ -376,13 +400,21 @@ class _VentasPantallaState extends State<VentasPantalla> {
       _facCargando = true;
       _facError = null;
     });
+    final q = _q.text.trim();
     try {
-      final q = _q.text.trim();
       final r = exigirExito(await widget.api.get('/mi-panel/ventas/facturas', query: {..._query(), 'pagina': '$pagina', if (q.isNotEmpty) 'q': q}));
       if (!mounted || mia != _facPeticion) return;
+      final llegadas = aListaDeMapas(r['facturas']);
       setState(() {
-        if (primera) _fac.clear();
-        _fac.addAll(aListaDeMapas(r['facturas']));
+        if (primera) {
+          _fac.clear();
+          if (q.isEmpty) {
+            _facBaseOffline
+              ..clear()
+              ..addAll(llegadas);
+          }
+        }
+        _fac.addAll(llegadas);
         _facPagina = aInt(r['pagina']) > 0 ? aInt(r['pagina']) : pagina;
         _facTotal = aInt(r['total']);
         _facSuma = aNum(r['suma']);
@@ -390,7 +422,25 @@ class _VentasPantallaState extends State<VentasPantalla> {
       });
     } on ApiError catch (e) {
       if (!mounted || mia != _facPeticion) return;
-      setState(() => _facError = _mensaje(e));
+      if (e.sinRed && primera && q.isNotEmpty && _facBaseOffline.isNotEmpty) {
+        final aguja = q.toLowerCase();
+        final filtradas = _facBaseOffline.where((f) {
+          final pajar = '${txt(f, 'numero')} ${txt(f, 'cliente')} ${txt(f, 'tienda')} ${txt(f, 'vendedor')}'.toLowerCase();
+          return pajar.contains(aguja);
+        }).toList();
+        setState(() {
+          _fac
+            ..clear()
+            ..addAll(filtradas);
+          _facPagina = 1;
+          _facTotal = filtradas.length;
+          _facSuma = filtradas.fold<double>(0, (s, f) => s + aNum(f['total']));
+          _facLista = true;
+          _facError = null;
+        });
+      } else {
+        setState(() => _facError = _mensaje(e));
+      }
     }
     if (mounted && mia == _facPeticion) setState(() => _facCargando = false);
   }
@@ -1849,11 +1899,20 @@ class _HojaFacturaState extends State<_HojaFactura> {
 
   Future<void> _pedir() async {
     setState(() => _error = null);
+    final ruta = '${widget.ruta}/${widget.id}';
+    if (_f == null) {
+      final cache = await widget.api.leerCache(ruta);
+      if (cache != null && mounted && _f == null) {
+        setState(() => _f = cache);
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('${widget.ruta}/${widget.id}'));
+      final r = exigirExito(await widget.api.get(ruta));
       if (mounted) setState(() => _f = r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (mounted && _f == null) {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      }
     }
   }
 
@@ -1936,6 +1995,11 @@ class _HojaFacturaState extends State<_HojaFactura> {
     final subtotal = aNum(f['subtotal']);
     final total = aNum(f['total']);
     return [
+      if (esRespuestaOffline(f))
+        Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 8),
+          child: BannerDatosOffline(guardadoEn: fechaRespuestaOffline(f), alReintentar: _pedir),
+        ),
       Padding(padding: const EdgeInsets.only(top: 2), child: Text(fechaErp(txt(f, 'fecha')), style: TextStyle(fontSize: 13, color: _vGris))),
       if (_conPdf) ...[
         const SizedBox(height: 12),

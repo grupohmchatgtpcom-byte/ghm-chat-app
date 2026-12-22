@@ -697,7 +697,94 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               ),
             )
           : null,
+      floatingActionButton: (_tabs.index == 1 && !_armando && !enOffline && _puedeCrearCliente != false)
+          ? FloatingActionButton.extended(
+              key: const ValueKey('mc_fab_nuevo_cliente'),
+              onPressed: _abrirNuevoCliente,
+              backgroundColor: azulGhm,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.person_add_alt_1_rounded),
+              label: const Text('Nuevo cliente', style: TextStyle(fontWeight: FontWeight.w700)),
+            )
+          : null,
     );
+  }
+
+  // ── Nuevo cliente desde Mis clientes (FAB) ──
+
+  List<Map<String, dynamic>>? _locsNuevoCliente;
+  int _locPredetNuevoCliente = 0;
+  bool? _puedeCrearCliente;
+
+  Future<void> _abrirNuevoCliente() async {
+    if (_puedeCrearCliente == null || _locsNuevoCliente == null) {
+      try {
+        final r = await widget.api.get('/rutas/chat/cliente-nuevo/datos');
+        if (!mounted) return;
+        setState(() {
+          _puedeCrearCliente = aBool(r['puede_crear']);
+          _locPredetNuevoCliente = aInt(r['predeterminada_id']);
+          _locsNuevoCliente = aListaDeMapas(r['ubicaciones']);
+        });
+      } on ApiError catch (e) {
+        if (!mounted) return;
+        avisoCorto(
+          context,
+          e.sinRed ? 'Sin conexión: no se pudieron cargar las sedes.' : e.mensaje,
+          mal: true,
+        );
+        return;
+      } catch (e) {
+        if (!mounted) return;
+        avisoCorto(context, 'No se pudieron cargar las sedes: $e', mal: true);
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    if (_puedeCrearCliente != true) {
+      avisoCorto(context, 'No tienes permiso para crear clientes.', mal: true);
+      return;
+    }
+
+    final locs = _locsNuevoCliente ?? const <Map<String, dynamic>>[];
+    if (locs.isEmpty) {
+      avisoCorto(context, 'No tienes ninguna sede asignada para crear clientes.', mal: true);
+      return;
+    }
+
+    final locInicial = locs.any((l) => aInt(l['id']) == _locPredetNuevoCliente)
+        ? _locPredetNuevoCliente
+        : aInt(locs.first['id']);
+
+    final resultado = await showModalBottomSheet<({int id, Map<String, dynamic> cliente, bool iniciar, String msg})>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: pal.tarjeta,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (_) => _HojaNuevoClienteCartera(
+        api: widget.api,
+        ubicaciones: locs,
+        ubicacionInicial: locInicial,
+        puedeIniciarVisita: _puedeEvaluar,
+      ),
+    );
+
+    if (resultado == null || !mounted) return;
+    avisoCorto(context, resultado.msg.isNotEmpty ? resultado.msg : 'Cliente registrado.');
+    _buscar.clear();
+    unawaited(_cargarClientes(reiniciar: true));
+    if (resultado.iniciar && resultado.id > 0 && _puedeEvaluar) {
+      final cli = resultado.cliente;
+      final respaldo = <String, dynamic>{
+        ...cli,
+        if (aTexto(cli['mobile']).isEmpty && aTexto(cli['telefono']).isNotEmpty) 'mobile': aTexto(cli['telefono']),
+      };
+      unawaited(_visitar(resultado.id, clienteRespaldo: respaldo));
+    }
   }
 
   // ── Hoy ──
@@ -1061,7 +1148,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
                     _Vacio(icono: '👥', titulo: 'Ningún cliente aquí', texto: _buscar.text.trim().isNotEmpty ? 'Prueba con otra búsqueda.' : 'Con este filtro no hay ninguno.'),
                   ])
                 : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 88),
                     itemCount: _clientes.length + 1,
                     itemBuilder: (context, i) {
                       if (i == _clientes.length) {
@@ -3414,6 +3501,299 @@ class _HojaRutaOfflineState extends State<_HojaRutaOffline> {
               ],
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+class _HojaNuevoClienteCartera extends StatefulWidget {
+  const _HojaNuevoClienteCartera({
+    required this.api,
+    required this.ubicaciones,
+    required this.ubicacionInicial,
+    required this.puedeIniciarVisita,
+  });
+
+  final Api api;
+  final List<Map<String, dynamic>> ubicaciones;
+  final int ubicacionInicial;
+  final bool puedeIniciarVisita;
+
+  @override
+  State<_HojaNuevoClienteCartera> createState() => _HojaNuevoClienteCarteraState();
+}
+
+class _HojaNuevoClienteCarteraState extends State<_HojaNuevoClienteCartera> {
+  final _nombreCtrl = TextEditingController();
+  final _apellidoCtrl = TextEditingController();
+  final _cedulaCtrl = TextEditingController();
+  final _telCtrl = TextEditingController();
+  final _dirCtrl = TextEditingController();
+  final _correoCtrl = TextEditingController();
+
+  late int _locId = widget.ubicacionInicial;
+  String? _error;
+  bool _guardando = false;
+
+  @override
+  void dispose() {
+    _nombreCtrl.dispose();
+    _apellidoCtrl.dispose();
+    _cedulaCtrl.dispose();
+    _telCtrl.dispose();
+    _dirCtrl.dispose();
+    _correoCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _enviar(bool iniciarVisita) async {
+    if (_guardando) return;
+    final nombre = _nombreCtrl.text.trim();
+    final tel = _telCtrl.text.trim();
+    final dir = _dirCtrl.text.trim();
+    if (nombre.isEmpty) {
+      setState(() => _error = 'Escribe el nombre o razón social del cliente.');
+      return;
+    }
+    if (tel.isEmpty) {
+      setState(() => _error = 'El teléfono es obligatorio.');
+      return;
+    }
+    if (dir.isEmpty) {
+      setState(() => _error = 'La dirección fiscal es obligatoria.');
+      return;
+    }
+    setState(() {
+      _guardando = true;
+      _error = null;
+    });
+    try {
+      final resp = await widget.api.postJson('/rutas/chat/cliente-nuevo', {
+        'location_id': _locId,
+        'nombre': nombre,
+        'apellido': _apellidoCtrl.text.trim(),
+        'cedula': _cedulaCtrl.text.trim(),
+        'telefono': tel,
+        'direccion': dir,
+        'correo': _correoCtrl.text.trim(),
+      });
+      if (!mounted) return;
+      if (!aBool(resp['success']) && !aBool(resp['ok'])) {
+        setState(() {
+          _guardando = false;
+          _error = aTexto(resp['msg']).isEmpty ? 'No se pudo guardar el cliente.' : aTexto(resp['msg']);
+        });
+        return;
+      }
+      final cli = aMapa(resp['cliente']);
+      final cid = aInt(cli['id']);
+      Navigator.of(context).pop((
+        id: cid,
+        cliente: cli,
+        iniciar: iniciarVisita,
+        msg: aTexto(resp['msg']),
+      ));
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _guardando = false;
+        _error = e.sinRed ? 'Sin conexión: revisa tu señal e inténtalo de nuevo.' : e.mensaje;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _guardando = false;
+        _error = '$e';
+      });
+    }
+  }
+
+  InputDecoration _deco(String etiqueta, {String? pista}) => InputDecoration(
+        labelText: etiqueta,
+        hintText: pista,
+        filled: true,
+        fillColor: pal.superficie,
+        isDense: true,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: pal.borde),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: pal.borde),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final locs = widget.ubicaciones;
+    final unicaSede = locs.length == 1 ? aTexto(locs.first['nombre']) : '';
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 10),
+                decoration: BoxDecoration(color: pal.borde, borderRadius: BorderRadius.circular(99)),
+              ),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Nuevo cliente', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+                      Text(
+                        unicaSede.isNotEmpty
+                            ? 'Quedará asignado a tu cartera · $unicaSede'
+                            : 'Quedará asignado a tu cartera',
+                        style: TextStyle(fontSize: 12.5, color: pal.gris),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: _guardando ? null : () => Navigator.of(context).pop(),
+                  icon: Icon(Icons.close_rounded, color: pal.gris),
+                ),
+              ],
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: _rojo.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  _error!,
+                  style: TextStyle(color: pal.oscuro(_rojo), fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+            if (locs.length > 1) ...[
+              const SizedBox(height: 10),
+              DropdownButtonFormField<int>(
+                key: const ValueKey('mc_nuevo_dd_sede'),
+                initialValue: _locId,
+                dropdownColor: pal.tarjeta,
+                style: TextStyle(color: pal.tinta, fontSize: 14.5),
+                decoration: _deco('Sede / Depósito'),
+                items: [
+                  for (final l in locs)
+                    DropdownMenuItem<int>(
+                      value: aInt(l['id']),
+                      child: Text(aTexto(l['nombre']), overflow: TextOverflow.ellipsis),
+                    ),
+                ],
+                onChanged: _guardando ? null : (v) => setState(() => _locId = v ?? _locId),
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('mc_nuevo_nombre'),
+              controller: _nombreCtrl,
+              enabled: !_guardando,
+              style: TextStyle(color: pal.tinta),
+              textCapitalization: TextCapitalization.words,
+              decoration: _deco('Nombre o razón social *'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('mc_nuevo_apellido'),
+              controller: _apellidoCtrl,
+              enabled: !_guardando,
+              style: TextStyle(color: pal.tinta),
+              textCapitalization: TextCapitalization.words,
+              decoration: _deco('Apellido (opcional)'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('mc_nuevo_cedula'),
+              controller: _cedulaCtrl,
+              enabled: !_guardando,
+              style: TextStyle(color: pal.tinta),
+              textCapitalization: TextCapitalization.characters,
+              decoration: _deco('Cédula / RIF', pista: 'J-123456789 / V-12345678'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('mc_nuevo_telefono'),
+              controller: _telCtrl,
+              enabled: !_guardando,
+              style: TextStyle(color: pal.tinta),
+              keyboardType: TextInputType.phone,
+              decoration: _deco('Teléfono *'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('mc_nuevo_direccion'),
+              controller: _dirCtrl,
+              enabled: !_guardando,
+              style: TextStyle(color: pal.tinta),
+              maxLines: 2,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: _deco('Dirección fiscal *'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('mc_nuevo_correo'),
+              controller: _correoCtrl,
+              enabled: !_guardando,
+              style: TextStyle(color: pal.tinta),
+              keyboardType: TextInputType.emailAddress,
+              decoration: _deco('Correo (opcional)'),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    key: const ValueKey('mc_nuevo_btn_guardar'),
+                    onPressed: _guardando ? null : () => _enviar(false),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      side: BorderSide(color: pal.borde),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    ),
+                    child: Text(_guardando ? 'Guardando…' : 'Guardar', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ),
+                ),
+                if (widget.puedeIniciarVisita) ...[
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(
+                      key: const ValueKey('mc_nuevo_btn_guardar_visitar'),
+                      onPressed: _guardando ? null : () => _enviar(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: azulGhm,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 44),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      child: Text(
+                        _guardando ? 'Guardando…' : 'Guardar e iniciar visita',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ],
         ),
       ),
     );

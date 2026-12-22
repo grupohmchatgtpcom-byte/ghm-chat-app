@@ -128,6 +128,8 @@ class ColaPedidosOffline {
   @visibleForTesting
   static Directory? carpetaDePrueba;
 
+  static bool get enModoPrueba => carpetaDePrueba != null;
+
   static String claveBandera(int uid) => 'u${uid}_hay_pedidos_cola';
 
   final ValueNotifier<int> cambios = ValueNotifier<int>(0);

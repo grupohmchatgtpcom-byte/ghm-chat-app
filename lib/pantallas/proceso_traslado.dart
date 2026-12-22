@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/cache_offline.dart';
+import '../api/predespacho_offline.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
@@ -99,6 +102,14 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
 
   /// Las fotos de la factura del traslado en el predespacho: de 1 a [widget.maxFactura].
   final _factura = <File>[];
+  PredespachoPendiente? _predespachoOffline;
+
+  int get _uidCola {
+    final u = widget.api.cacheOffline?.usuarioActual ?? 0;
+    return u > 0 ? u : (ColaPredespachoOffline.enModoPrueba ? 1 : 0);
+  }
+
+  AlmacenLocal? get _localCola => widget.api.cacheOffline?.almacen;
 
   @override
   void initState() {
@@ -116,19 +127,68 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
     super.dispose();
   }
 
+  void _aplicarDetalle(Map<String, dynamic> r) {
+    for (final l in aListaDeMapas(r['lineas'])) {
+      final id = aInt(l['id']);
+      _marcas[id] = widget.paso == PasoTraslado.apartar ? aBool(l['apartado']) : aBool(l['ok']);
+      _notasLinea[id] ??= TextEditingController(text: txt(l, 'nota'));
+    }
+    _d = r;
+    _aplicarPredespachoOffline();
+  }
+
+  void _aplicarPredespachoOffline() {
+    if (widget.paso != PasoTraslado.apartar || _uidCola <= 0) return;
+    final pend = ColaPredespachoOffline.instancia.buscar(
+      _uidCola,
+      esTraslado: true,
+      entidadId: widget.id,
+    );
+    _predespachoOffline = pend;
+    if (pend == null) return;
+    for (final e in pend.marcas.entries) {
+      if (_marcas.containsKey(e.key)) _marcas[e.key] = e.value;
+    }
+    if (pend.notas.isNotEmpty && _notas.text.trim().isEmpty) {
+      _notas.text = pend.notas;
+    }
+    if (_factura.isEmpty && pend.fotosFactura.isNotEmpty) {
+      for (final p in pend.fotosFactura) {
+        final f = File(p);
+        if (f.existsSync()) _factura.add(f);
+      }
+    }
+    if (_fotos.isEmpty && pend.fotosProductos.isNotEmpty) {
+      for (final p in pend.fotosProductos) {
+        final f = File(p);
+        if (f.existsSync()) _fotos.add(f);
+      }
+    }
+  }
+
   Future<void> _cargar() async {
     setState(() => _error = null);
-    try {
-      final r = exigirExito(await widget.api.get('/mi-panel/proceso/${widget.id}'));
-      if (!mounted) return;
-      for (final l in aListaDeMapas(r['lineas'])) {
-        final id = aInt(l['id']);
-        _marcas[id] = widget.paso == PasoTraslado.apartar ? aBool(l['apartado']) : aBool(l['ok']);
-        _notasLinea[id] ??= TextEditingController(text: txt(l, 'nota'));
+    if (widget.paso == PasoTraslado.apartar && _uidCola > 0) {
+      await ColaPredespachoOffline.instancia.cargar(_uidCola, local: _localCola);
+    }
+    final ruta = '/mi-panel/proceso/${widget.id}';
+    if (_d == null) {
+      final cache = await widget.api.leerCache(ruta);
+      if (cache != null && mounted && _d == null) {
+        setState(() => _aplicarDetalle(cache));
       }
-      setState(() => _d = r);
+    }
+    try {
+      final r = exigirExito(await widget.api.get(ruta));
+      if (!mounted) return;
+      setState(() => _aplicarDetalle(r));
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (_d == null) {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      } else if (!e.sinRed) {
+        avisoCorto(context, e.mensaje, mal: true);
+      }
     }
   }
 
@@ -228,8 +288,83 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
 
   Future<void> _facturar() => _hacer(() => widget.api.post('$_base/facturar'));
 
-  Future<void> _guardarAvance() =>
-      _hacer(() => widget.api.post('$_base/apartar', {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '0'}), cerrar: false);
+  Future<void> _guardarPredespachoLocal({required bool confirmar}) async {
+    final uid = _uidCola;
+    if (uid <= 0) return;
+    final clave = PredespachoPendiente.armarClave(esTraslado: true, entidadId: widget.id);
+    final facCopiadas = await ColaPredespachoOffline.instancia.copiarFotos(
+      uid,
+      clave: clave,
+      prefijo: 'fac',
+      archivos: _factura,
+    );
+    final prodCopiadas = await ColaPredespachoOffline.instancia.copiarFotos(
+      uid,
+      clave: clave,
+      prefijo: 'prod',
+      archivos: _fotos,
+    );
+    final ahora = DateTime.now();
+    final item = await ColaPredespachoOffline.instancia.encolar(
+      PredespachoPendiente(
+        usuarioId: uid,
+        esTraslado: true,
+        entidadId: widget.id,
+        folio: widget.folio,
+        clienteODestino: _destino.isNotEmpty ? _destino : txt(aMapa(widget.fila['traslado']), 'destino'),
+        confirmar: confirmar,
+        marcas: Map<int, bool>.from(_marcas),
+        lineasJson: _lineasJson(),
+        notas: _notas.text.trim(),
+        fotosFactura: facCopiadas,
+        fotosProductos: prodCopiadas,
+        timestampMs: ahora.millisecondsSinceEpoch,
+        creadoEnIso: ahora.toIso8601String(),
+      ),
+      local: _localCola,
+    );
+    _predespachoOffline = item;
+  }
+
+  Future<void> _guardarAvance() async {
+    if (_ocupado) return;
+    setState(() {
+      _ocupado = true;
+      _progreso = 0;
+    });
+    try {
+      final r = exigirExito(await widget.api.post(
+        '$_base/apartar',
+        {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '0'},
+      ));
+      if (_uidCola > 0 && _factura.isEmpty && _fotos.isEmpty) {
+        await ColaPredespachoOffline.instancia.eliminar(
+          _uidCola,
+          esTraslado: true,
+          entidadId: widget.id,
+          local: _localCola,
+        );
+        _predespachoOffline = null;
+      } else if (_uidCola > 0 && (_factura.isNotEmpty || _fotos.isNotEmpty)) {
+        await _guardarPredespachoLocal(confirmar: false);
+      }
+      if (mounted) {
+        avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Avance guardado.' : aTexto(r['msg']));
+      }
+    } on ApiError catch (e) {
+      if (e.sinRed && _uidCola > 0) {
+        await _guardarPredespachoLocal(confirmar: false);
+        if (mounted) {
+          setState(() {});
+          avisoCorto(context, '💾 Avance de predespacho guardado sin conexión en el teléfono.');
+        }
+      } else if (mounted) {
+        avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó.' : e.mensaje, mal: true);
+      }
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
 
   Future<void> _confirmarApartado() async {
     final faltan = _lineas.length - _marcadas;
@@ -245,21 +380,54 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
       avisoCorto(context, 'Falta la foto de los productos: mínimo 1.', mal: true);
       return;
     }
-    await _hacer(() => widget.api.enviarConArchivos(
-          '$_base/apartar',
-          campos: {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '1'},
-          archivos: [
-            for (var i = 0; i < _factura.length; i++)
-              (
-                campo: _factura.length > 1 ? 'foto_factura[]' : 'foto_factura',
-                archivo: _factura[i],
-                nombre: _factura.length > 1 ? 'factura${i + 1}.jpg' : 'factura.jpg',
-                tipo: null,
-              ),
-            for (var i = 0; i < _fotos.length; i++) (campo: 'fotos[]', archivo: _fotos[i], nombre: 'foto${i + 1}.jpg', tipo: null),
-          ],
-          alProgreso: (p) => setState(() => _progreso = p),
-        ));
+    if (_ocupado) return;
+    setState(() {
+      _ocupado = true;
+      _progreso = 0;
+    });
+    try {
+      final r = exigirExito(await widget.api.enviarConArchivos(
+        '$_base/apartar',
+        campos: {'lineas': _lineasJson(), 'notas': _notas.text.trim(), 'confirmar': '1'},
+        archivos: [
+          for (var i = 0; i < _factura.length; i++)
+            (
+              campo: _factura.length > 1 ? 'foto_factura[]' : 'foto_factura',
+              archivo: _factura[i],
+              nombre: _factura.length > 1 ? 'factura${i + 1}.jpg' : 'factura.jpg',
+              tipo: null,
+            ),
+          for (var i = 0; i < _fotos.length; i++)
+            (campo: 'fotos[]', archivo: _fotos[i], nombre: 'foto${i + 1}.jpg', tipo: null),
+        ],
+        alProgreso: (p) => setState(() => _progreso = p),
+      ));
+      if (_uidCola > 0) {
+        await ColaPredespachoOffline.instancia.eliminar(
+          _uidCola,
+          esTraslado: true,
+          entidadId: widget.id,
+          local: _localCola,
+        );
+      }
+      if (!mounted) return;
+      avisoCorto(context, aTexto(r['msg']).isEmpty ? 'Listo.' : aTexto(r['msg']));
+      Navigator.of(context).pop(true);
+      return;
+    } on ApiError catch (e) {
+      if (e.sinRed && _uidCola > 0) {
+        await _guardarPredespachoLocal(confirmar: true);
+        if (!mounted) return;
+        avisoCorto(context, '📦 Predespacho de transferencia guardado sin conexión. Se enviará al volver la señal.');
+        Navigator.of(context).pop(true);
+        return;
+      }
+      if (mounted) {
+        avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó. Inténtalo de nuevo.' : e.mensaje, mal: true);
+      }
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
   }
 
   Future<void> _aprobarSalida() async {
@@ -373,7 +541,25 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
   Widget _cuerpo() {
     final d = _d!;
     final modo = _modo;
-    final hijos = <Widget>[BoletoTraslado(d: d, fondo: _fondo)];
+    final hijos = <Widget>[
+      if (esRespuestaOffline(d))
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: BannerDatosOffline(guardadoEn: fechaRespuestaOffline(d), alReintentar: _cargar),
+        ),
+      BoletoTraslado(d: d, fondo: _fondo),
+    ];
+    if (modo == PasoTraslado.apartar && _predespachoOffline != null) {
+      final conf = _predespachoOffline!.confirmar;
+      hijos.add(Recuadro(
+        tono: conf ? Recuadro.verde : Recuadro.ambar,
+        titulo: conf ? '⏳ Predespacho confirmado sin conexión' : '💾 Avance guardado en este teléfono',
+        texto: conf
+            ? 'Ya quedó listo con sus fotos y productos marcados. Se subirá automáticamente al volver internet.'
+            : 'Tus productos marcados y fotos tomadas siguen guardados localmente.',
+        pie: _predespachoOffline!.ultimoError ?? '',
+      ));
+    }
     if (widget.paso != PasoTraslado.ver && modo == PasoTraslado.ver) {
       hijos.add(Recuadro(
         tono: Recuadro.ambar,
