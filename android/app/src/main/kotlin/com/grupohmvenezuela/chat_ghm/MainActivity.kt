@@ -671,7 +671,8 @@ class MainActivity : FlutterActivity() {
             when (llamada.method) {
                 "programarHorario" -> {
                     val activar = llamada.argument<Boolean>("activo") != false
-                    DescargaOfflineService.programarProximaAlarma(this, activar)
+                    val desfase = llamada.argument<Number>("desfaseMin")?.toInt()
+                    DescargaOfflineService.programarProximaAlarma(this, activar, desfase)
                     resultado.success(null)
                 }
                 "iniciar" -> {

@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../api/actualizador.dart';
+import '../api/gestor_colas_offline.dart';
 import '../api/novedades.dart';
 import '../api/sincronizador_offline.dart';
-import '../asistencia/cola_asistencia.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
@@ -136,10 +136,15 @@ class _BloqueOfflineState extends State<_BloqueOffline> {
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppEstado>();
+    final uid = app.arranque?.usuarioId ?? 0;
     return ListenableBuilder(
-      listenable: SincronizadorOffline.instancia,
+      listenable: Listenable.merge([
+        SincronizadorOffline.instancia,
+        GestorColasOffline.instancia.cambios,
+      ]),
       builder: (context, _) {
         final sync = SincronizadorOffline.instancia;
+        final colas = GestorColasOffline.instancia.resumenMemoria(uid, chats: _chatsOpcionales());
         final hora = sync.ultimaSincronizacionIso == null ? '' : _horaCorta(sync.ultimaSincronizacionIso!);
         final resumen = sync.ultimoResumen ?? '';
         final subActual = sync.ultimoError != null && sync.ultimoError!.isNotEmpty
@@ -151,6 +156,31 @@ class _BloqueOfflineState extends State<_BloqueOffline> {
           titulo: 'Modo sin conexión',
           pie: 'Como WhatsApp, el material offline se descarga automáticamente por Wi-Fi a las 12:00 del mediodía y a la 1:00 a. m. (menús, proceso, predespacho, pedidos, ventas, metas, ruta, cobros y catálogo). El resto del día puedes actualizarlo manualmente cuando quieras.',
           hijos: [
+            if (colas.hayPendientes)
+              FilaAjuste(
+                icono: colas.hayErrores ? Icons.error_outline_rounded : Icons.cloud_upload_rounded,
+                color: colas.hayErrores ? const Color(0xFFE5534B) : const Color(0xFFF59E0B),
+                titulo: 'Envíos pendientes (${colas.total})',
+                subtitulo: '${colas.resumenCorto} · toca para subir ahora',
+                alTocar: () async {
+                  final subidos = await GestorColasOffline.instancia.sincronizarTodo(
+                    app.api,
+                    uid,
+                    local: app.local,
+                    chats: _chatsOpcionales(),
+                  );
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        subidos > 0
+                            ? 'Se subieron $subidos envío(s) pendientes.'
+                            : 'Aún quedan envíos por subir (revisa tu conexión).',
+                      ),
+                    ),
+                  );
+                },
+              ),
             FilaAjuste(
               icono: Icons.wifi_rounded,
               color: const Color(0xFF0EA5E9),
@@ -424,8 +454,8 @@ Future<void> verNovedades(BuildContext context) async {
   await mostrarNovedades(context, [e]);
 }
 
-/// Cerrar la sesión de este teléfono (avisa si quedan marcas de asistencia sin subir). Dentro de la cuenta de otro,
-/// en cambio, se vuelve a la propia: el teléfono sigue con la sesión del Admin.
+/// Cerrar la sesión de este teléfono: verifica TODAS las colas sin conexión antes de limpiar los datos locales,
+/// permitiendo subir lo pendiente primero para no perder pedidos, visitas, cobros, entregas o asistencias.
 Future<void> cerrarSesion(BuildContext context) async {
   final app = context.read<AppEstado>();
   if (app.enOtraCuenta) {
@@ -433,27 +463,89 @@ Future<void> cerrarSesion(BuildContext context) async {
     await app.volverAMiCuenta();
     return;
   }
-  var sinSubir = 0;
+  ChatsEstado? chats;
   try {
-    sinSubir = (await ColaAsistencia().pendientes(operador: context.read<AppEstado>().arranque?.usuarioId ?? 0)).length;
+    chats = Provider.of<ChatsEstado?>(context, listen: false);
   } catch (_) {}
+
+  final uid = app.arranque?.usuarioId ?? 0;
+  var pendientes = const <ItemBandejaOffline>[];
+  try {
+    pendientes = await GestorColasOffline.instancia.listarTodo(
+      uid,
+      local: app.local,
+      chats: chats,
+    );
+  } catch (_) {}
+
   if (!context.mounted) return;
-  final ok = await showDialog<bool>(
+
+  final porModulo = <String, int>{};
+  var marcasAsistencia = 0;
+  for (final it in pendientes) {
+    porModulo[it.modulo] = (porModulo[it.modulo] ?? 0) + 1;
+    if (it.idUnico.startsWith('asi_')) marcasAsistencia++;
+  }
+  final desglose = [
+    for (final e in porModulo.entries) '• ${e.value} en ${e.key}',
+  ].join('\n');
+
+  final accion = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: const Text('¿Cerrar sesión en este teléfono?'),
-      content: Text(sinSubir > 0
-          ? 'Tienes $sinSubir ${sinSubir == 1 ? 'marca de asistencia' : 'marcas de asistencia'} sin subir: no se subirán hasta que vuelvas a '
-              'entrar con tu cuenta en este teléfono. Para volver a entrar tendrás que escribir tu usuario y tu contraseña.'
-          : 'Para volver a entrar tendrás que escribir tu usuario y tu contraseña.'),
+      title: Text(pendientes.isNotEmpty ? '⚠️ Tienes envíos sin subir' : '¿Cerrar sesión en este teléfono?'),
+      content: Text(
+        pendientes.isNotEmpty
+            ? 'Quedan ${pendientes.length} registro(s) guardados sin señal en este teléfono:\n\n$desglose\n\n'
+                '${marcasAsistencia == pendientes.length ? 'Las marcas de asistencia no se subirán hasta que vuelvas a entrar con tu cuenta. ' : 'Si cierras sesión ahora, los pedidos, visitas, cobros y entregas sin subir se borrarán de este teléfono. '}'
+                'Te recomendamos subirlos antes de salir.'
+            : 'Para volver a entrar tendrás que escribir tu usuario y tu contraseña.',
+      ),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
-        FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Cerrar sesión')),
+        TextButton(
+          onPressed: () => Navigator.pop(ctx, 'cancelar'),
+          child: const Text('Cancelar'),
+        ),
+        if (pendientes.isNotEmpty)
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(ctx, 'subir'),
+            child: const Text('Intentar subir ahora'),
+          ),
+        FilledButton(
+          style: pendientes.isNotEmpty ? FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C)) : null,
+          onPressed: () => Navigator.pop(ctx, 'cerrar'),
+          child: Text(pendientes.isNotEmpty ? 'Cerrar sesión igual' : 'Cerrar sesión'),
+        ),
       ],
     ),
   );
-  if (ok == true && context.mounted) {
-    final app = context.read<AppEstado>();
+
+  if (accion == 'subir' && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Intentando subir envíos pendientes…')));
+    final subidos = await GestorColasOffline.instancia.sincronizarTodo(
+      app.api,
+      uid,
+      local: app.local,
+      chats: chats,
+    );
+    if (!context.mounted) return;
+    final restantes = await GestorColasOffline.instancia.listarTodo(uid, local: app.local, chats: chats);
+    if (!context.mounted) return;
+    if (restantes.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('¡Listo! Se subieron $subidos envío(s). Cerrando sesión…')));
+      Navigator.of(context).popUntil((r) => r.isFirst);
+      await app.cerrarSesion();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Se subieron $subidos, pero aún quedan ${restantes.length} pendiente(s) por falta de señal o validación.'),
+        ),
+      );
+    }
+    return;
+  }
+
+  if (accion == 'cerrar' && context.mounted) {
     Navigator.of(context).popUntil((r) => r.isFirst);
     await app.cerrarSesion();
   }

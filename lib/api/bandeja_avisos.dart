@@ -7,10 +7,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 
+import '../modelos/arranque.dart';
 import '../modelos/util.dart';
 import 'agenda_offline.dart';
+import 'almacen_local.dart';
 import 'api.dart';
+import 'cache_offline.dart';
+import 'gestor_colas_offline.dart';
+import 'red_telefono.dart';
 import 'sesion.dart';
+import 'sincronizador_offline.dart';
 import 'tonos.dart';
 
 /// Un mensaje dentro del aviso de un chat: quién y qué.
@@ -511,6 +517,102 @@ class BandejaAvisos {
     }
   }
 
+  /// Detecta Wi-Fi tanto con la app abierta (`RedTelefono`) como en el isolate de fondo con la app cerrada (`wlan*`/`eth*`).
+  static Future<bool> _enWifiInclusoEnFondo() async {
+    if (await RedTelefono.instancia.enWifi()) return true;
+    try {
+      final ifaces = await NetworkInterface.list(includeLoopback: false, type: InternetAddressType.any);
+      for (final nic in ifaces) {
+        final n = nic.name.toLowerCase();
+        if ((n.startsWith('wlan') || n.startsWith('eth') || n.startsWith('wifi')) && nic.addresses.isNotEmpty) {
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  /// Push FCM silencioso (`tipo: 'sync_offline_turno'`) enviado en los turnos de 1:00 a. m. y 12:00 p. m.:
+  /// despierta el motor en segundo plano sin sonar ni encender la pantalla, vacía colas pendientes y refresca
+  /// los tableros principales en caché cuando el teléfono está en Wi-Fi.
+  @visibleForTesting
+  static Future<bool> sincronizarTurnoSilencioso(
+    Map<String, dynamic> datos, {
+    Api? apiPrueba,
+    AlmacenLocal? localPrueba,
+    bool? enWifiPrueba,
+  }) async {
+    final local = localPrueba ?? AlmacenEnArchivos();
+    final pref = await local.leer(SincronizadorOffline.claveActivo);
+    if (pref == '0') return false;
+    final wifi = enWifiPrueba ?? await _enWifiInclusoEnFondo();
+    if (!wifi) return false;
+
+    final api = apiPrueba ?? await _api();
+    if (api == null) return false;
+
+    try {
+      var uid = 0;
+      final rawArr = await local.leer('arranque');
+      if (rawArr != null && rawArr.isNotEmpty) {
+        try {
+          final dec = jsonDecode(rawArr);
+          if (dec is Map<String, dynamic>) uid = Arranque.fromJson(dec).usuarioId;
+        } catch (_) {}
+      }
+      if (uid <= 0) {
+        final j = await api.get('/arranque');
+        uid = Arranque.fromJson(j).usuarioId;
+        if (uid > 0) await local.guardar('arranque', jsonEncode(j));
+      }
+      if (uid <= 0) return false;
+
+      // Pequeño escalonamiento determinista (0..12 s) dentro de la ventana de FCM en segundo plano.
+      if (apiPrueba == null) {
+        final esperaSeg = (uid * 5) % 13;
+        if (esperaSeg > 0) await Future<void>.delayed(Duration(seconds: esperaSeg));
+      }
+
+      api.cacheOffline ??= CacheOffline(local, usuarioId: () => uid);
+
+      // 1. Aprovecha el despertar en Wi-Fi para vaciar cualquier envío pendiente que quedara en cola.
+      try {
+        await GestorColasOffline.instancia.sincronizarTodo(api, uid, local: local);
+      } catch (_) {}
+
+      // 2. Refresca JSONs ligeros críticos en paralelo para amanecer/salir con datos frescos.
+      final res = await Future.wait([
+        api.get('/mi-panel/datos').catchError((_) => const <String, dynamic>{}),
+        api.get('/mi-panel/rutas/mias').catchError((_) => const <String, dynamic>{}),
+        api.get('/rutas/chat/inicio').catchError((_) => const <String, dynamic>{}),
+        api.get('/mi-panel/proceso/inicio').catchError((_) => const <String, dynamic>{}),
+        api.get('/mi-panel/ventas/inicio').catchError((_) => const <String, dynamic>{}),
+        api.get('/mi-panel/metas/inicio').catchError((_) => const <String, dynamic>{}),
+      ]);
+
+      final rMias = res[1];
+      final idsRutas = <int>[
+        for (final r in aListaDeMapas(rMias['rutas']))
+          if (aInt(r['id']) > 0 && aTexto(r['estado']) != 'terminada') aInt(r['id']),
+      ];
+      if (idsRutas.isNotEmpty) {
+        await Future.wait([
+          for (final rid in idsRutas.take(4)) api.get('/mi-panel/rutas/$rid').catchError((_) => const <String, dynamic>{}),
+        ]);
+      }
+
+      final turno = aTexto(datos['turno']).trim();
+      final ahoraIso = DateTime.now().toIso8601String();
+      await local.guardar('u${uid}_off_sync_rapido_en', ahoraIso);
+      if (turno.isNotEmpty) {
+        await local.guardar('u${uid}_off_sync_push_turno', turno);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Un aviso del servidor. [convAbierta]: el chat que se está mirando, que no se avisa.
   static Future<void> recibir(Map<String, dynamic> datos, {int convAbierta = 0}) async {
     switch (aTexto(datos['tipo'])) {
@@ -522,6 +624,9 @@ class BandejaAvisos {
         return;
       case 'agenda_alarma':
         await _sonarAlarmaAgenda(datos);
+        return;
+      case 'sync_offline_turno':
+        await sincronizarTurnoSilencioso(datos);
         return;
     }
     final a = AvisoDeMensaje.desde(datos);

@@ -9,7 +9,9 @@ import 'package:path_provider/path_provider.dart';
 import '../modelos/util.dart';
 import 'almacen_local.dart';
 import 'api.dart';
+import 'clientes_nuevos_offline.dart';
 import 'cobros_offline.dart';
+import 'compresor_fotos_offline.dart';
 import 'pos_offline.dart';
 
 /// Resumen del paquete de ruta y clientes descargado para trabajar sin conexión.
@@ -322,6 +324,71 @@ class VisitasOffline {
     if (dir != null) await _escribirJsonArchivo(File('${dir.path}/$k.json'), paquete);
   }
 
+  /// Inserta o actualiza al inicio de la cartera local un cliente recién creado sin señal (`idTemporal < 0`).
+  Future<void> insertarClienteLocal(int uid, Map<String, dynamic> cliente, {int vendedorId = 0}) async {
+    if (uid <= 0) return;
+    final id = aInt(cliente['id']);
+    if (id == 0) return;
+    final k = _claveCartera(uid, vendedorId);
+    final previa = await _leerCarteraRaw(uid, vendedorId);
+    final actuales = previa == null ? <Map<String, dynamic>>[] : aListaDeMapas(previa['clientes']);
+    final nuevos = <Map<String, dynamic>>[
+      Map<String, dynamic>.from(cliente),
+      for (final c in actuales)
+        if (aInt(c['id']) != id) c,
+    ];
+    final paquete = <String, dynamic>{
+      ...?previa,
+      'actualizado_en': DateTime.now().toIso8601String(),
+      'vendedor_id': vendedorId,
+      'clientes': nuevos,
+    };
+    _carterasMem[k] = paquete;
+    final dir = await _baseDir();
+    if (dir != null) await _escribirJsonArchivo(File('${dir.path}/$k.json'), paquete);
+  }
+
+  /// Reemplaza en las carteras locales un `idTemporal < 0` por el `idReal > 0` asignado por el servidor.
+  Future<void> reemplazarClienteTemporalEnCartera(
+    int uid,
+    int idTemporal,
+    int idReal, {
+    Map<String, dynamic>? datosReales,
+  }) async {
+    if (uid <= 0 || idTemporal >= 0 || idReal <= 0) return;
+    final dir = await _baseDir();
+    for (final vid in const [0, -1]) {
+      final k = _claveCartera(uid, vid);
+      final previa = await _leerCarteraRaw(uid, vid);
+      if (previa == null) continue;
+      final actuales = aListaDeMapas(previa['clientes']);
+      var cambio = false;
+      final nuevos = <Map<String, dynamic>>[];
+      for (final c in actuales) {
+        if (aInt(c['id']) == idTemporal) {
+          cambio = true;
+          nuevos.add({
+            ...c,
+            ...?datosReales,
+            'id': idReal,
+            if (datosReales != null && aTexto(datosReales['telefono']).isNotEmpty) 'mobile': aTexto(datosReales['telefono']),
+            if (datosReales != null && aTexto(datosReales['cedula']).isNotEmpty) 'rif': aTexto(datosReales['cedula']),
+          }..remove('_provisional_offline'));
+        } else {
+          nuevos.add(c);
+        }
+      }
+      if (cambio) {
+        final paquete = <String, dynamic>{
+          ...previa,
+          'clientes': nuevos,
+        };
+        _carterasMem[k] = paquete;
+        if (dir != null) await _escribirJsonArchivo(File('${dir.path}/$k.json'), paquete);
+      }
+    }
+  }
+
   Future<Map<String, dynamic>?> _leerCarteraRaw(int uid, int vendedorId) async {
     if (uid <= 0) return null;
     final k = _claveCartera(uid, vendedorId);
@@ -364,7 +431,7 @@ class VisitasOffline {
       final dePos = await PosOffline.todosClientesCache(uid);
       for (final c in dePos) {
         final id = aInt(c['id']);
-        if (id <= 0) continue;
+        if (id == 0) continue;
         final existente = porId[id];
         final nombre = aTexto(c['customer_name']).isNotEmpty ? aTexto(c['customer_name']) : aTexto(c['text']);
         porId[id] = {
@@ -417,7 +484,28 @@ class VisitasOffline {
       }
     }
     if (paquete == null) return null;
-    final todos = aListaDeMapas(paquete['clientes']);
+    final abonosCola = await ColaCobrosOffline.instancia.abonosEnCola(uid);
+    final todosCrudos = aListaDeMapas(paquete['clientes']);
+    final todos = abonosCola.porCliente.isEmpty
+        ? todosCrudos
+        : [
+            for (final c in todosCrudos)
+              () {
+                final cid = aInt(c['id']);
+                final abono = cid > 0 ? (abonosCola.porCliente[cid] ?? 0.0) : 0.0;
+                if (abono <= 0.004) return c;
+                final deudaOrig = aNum(c['deuda']);
+                final nuevaDeuda = ((deudaOrig - abono).clamp(0.0, double.infinity) * 100).roundToDouble() / 100;
+                return <String, dynamic>{
+                  ...c,
+                  'deuda': nuevaDeuda,
+                  if (c.containsKey('vencido_monto'))
+                    'vencido_monto': ((aNum(c['vencido_monto']) - abono).clamp(0.0, double.infinity) * 100).roundToDouble() / 100,
+                  'con_deuda': nuevaDeuda > 0.01,
+                  'en_cola_offline': (abono * 100).roundToDouble() / 100,
+                };
+              }(),
+          ];
     final q = _llana(buscar);
     final hoyDias = diasAlerta;
 
@@ -538,7 +626,7 @@ class VisitasOffline {
     int rutaId = 0,
     Map<String, dynamic>? clienteRespaldo,
   }) async {
-    if (uid <= 0 || clienteId <= 0) return null;
+    if (uid <= 0 || clienteId == 0) return null;
     final nombreEval = 'u${uid}_eval_$clienteId.json';
     final nombrePlantilla = 'u${uid}_plantilla.json';
     final necesitaDisco = (_datosEvalMem[_claveEval(uid, clienteId)] == null && _puedeLeerDisco(nombreEval)) ||
@@ -554,6 +642,31 @@ class VisitasOffline {
       final copia = Map<String, dynamic>.from(ind)..['_offline'] = true;
       if (paradaId > 0 && aInt(copia['parada_id']) <= 0) copia['parada_id'] = paradaId;
       if (rutaId > 0 && aInt(copia['parada_ruta_id']) <= 0) copia['parada_ruta_id'] = rutaId;
+      final abonosCola = await ColaCobrosOffline.instancia.abonosEnCola(uid);
+      if (abonosCola.porFactura.isNotEmpty && copia['facturas_vencidas'] is List) {
+        final restantes = Map<String, double>.from(abonosCola.porFactura);
+        final ajustadas = <Map<String, dynamic>>[];
+        for (final f in aListaDeMapas(copia['facturas_vencidas'])) {
+          final numF = aTexto(f['numero']).trim();
+          final enCola = numF.isEmpty ? 0.0 : (restantes[numF] ?? 0.0);
+          if (enCola <= 0.004) {
+            ajustadas.add(f);
+            continue;
+          }
+          final saldoOrig = aNum(f['saldo']);
+          final aplicado = enCola > saldoOrig ? saldoOrig : enCola;
+          restantes[numF] = enCola - aplicado;
+          final nuevoSaldo = ((saldoOrig - aplicado) * 100).roundToDouble() / 100;
+          if (nuevoSaldo <= 0.009) continue;
+          ajustadas.add({
+            ...f,
+            'saldo': nuevoSaldo,
+            'pagado': ((aNum(f['pagado']) + aplicado) * 100).roundToDouble() / 100,
+            'abono_cola_offline': (aplicado * 100).roundToDouble() / 100,
+          });
+        }
+        copia['facturas_vencidas'] = ajustadas;
+      }
       return copia;
     }
 
@@ -674,7 +787,7 @@ class VisitasOffline {
     int clienteId, {
     Map<String, dynamic>? respaldo,
   }) async {
-    if (clienteId <= 0) return null;
+    if (clienteId == 0) return null;
     var cli = <String, dynamic>{...?respaldo};
     if (uid > 0) {
       for (final vid in const [0, -1]) {
@@ -721,7 +834,12 @@ class VisitasOffline {
               'saldo': saldo,
             });
           }
-          if (suma > 0.01 && deuda <= 0.01) deuda = suma;
+          final huboAbonoCola = aNum(cobCli['en_cola_offline']) > 0.004;
+          if (huboAbonoCola) {
+            deuda = cobCli.containsKey('deuda') ? aNum(cobCli['deuda']) : (suma * 100).roundToDouble() / 100;
+          } else if (suma > 0.01 && deuda <= 0.01) {
+            deuda = suma;
+          }
         }
       } catch (_) {}
     }
@@ -1202,8 +1320,61 @@ class ColaVisitasOffline {
       final p = l.where((v) => v.paradaId == paradaId).firstOrNull;
       if (p != null) return p;
     }
-    if (clienteId > 0) return l.where((v) => v.clienteId == clienteId).firstOrNull;
+    if (clienteId != 0) return l.where((v) => v.clienteId == clienteId).firstOrNull;
     return null;
+  }
+
+  /// Reescribe el `clienteId` de visitas en cola cuando un cliente nuevo creado offline recibe su `id` definitivo.
+  Future<void> reemplazarClienteTemporal(
+    int usuarioId,
+    int idTemporal,
+    int idReal, {
+    String? nombreReal,
+    AlmacenLocal? local,
+  }) async {
+    if (usuarioId <= 0 || idTemporal >= 0 || idReal <= 0) return;
+    await cargar(usuarioId, local: local);
+    final actual = _colaMem[usuarioId];
+    if (actual == null || actual.isEmpty) return;
+    final dir = await _colaDir();
+    var cambio = false;
+    for (var i = 0; i < actual.length; i++) {
+      final v = actual[i];
+      if (v.clienteId == idTemporal) {
+        final nuevosCampos = Map<String, String>.from(v.campos);
+        if (nuevosCampos['contact_id'] == '$idTemporal') {
+          nuevosCampos['contact_id'] = '$idReal';
+        }
+        final actualizada = VisitaPendiente(
+          clave: v.clave,
+          usuarioId: v.usuarioId,
+          clienteId: idReal,
+          clienteNombre: (nombreReal != null && nombreReal.trim().isNotEmpty) ? nombreReal.trim() : v.clienteNombre,
+          paradaId: v.paradaId,
+          rutaId: v.rutaId,
+          conv: v.conv,
+          tipo: v.tipo,
+          resultado: v.resultado,
+          nota: v.nota,
+          fechaVisita: v.fechaVisita,
+          horaLlegada: v.horaLlegada,
+          timestampMs: v.timestampMs,
+          relojSello: v.relojSello,
+          horaVerificada: v.horaVerificada,
+          llegadaPendiente: v.llegadaPendiente,
+          obsFacturasPendientes: v.obsFacturasPendientes,
+          descuentoPendiente: v.descuentoPendiente,
+          campos: nuevosCampos,
+          fotos: v.fotos,
+          intentos: v.intentos,
+          ultimoError: null,
+        );
+        actual[i] = actualizada;
+        await _escribirItem(dir, actualizada);
+        cambio = true;
+      }
+    }
+    if (cambio) cambios.value++;
   }
 
   Future<List<VisitaPendiente>> cargar(int usuarioId, {AlmacenLocal? local}) async {
@@ -1271,7 +1442,7 @@ class ColaVisitasOffline {
       if (!await orig.exists()) continue;
       final destino = '${dir.path}/${clave}_$i.jpg';
       try {
-        await orig.copy(destino);
+        await copiarFotoOptimizada(orig, destino);
         rutasFotos.add(destino);
       } catch (_) {
         rutasFotos.add(orig.path);
@@ -1320,8 +1491,12 @@ class ColaVisitasOffline {
 
   Future<int> _sincronizarInterno(Api api, int usuarioId, {AlmacenLocal? local}) async {
     if (usuarioId <= 0) return 0;
-    final lista = await cargar(usuarioId, local: local);
-    if (lista.isEmpty) return 0;
+    await cargar(usuarioId, local: local);
+    if (pendientesDe(usuarioId).any((v) => v.clienteId < 0)) {
+      try {
+        await ColaClientesNuevosOffline.instancia.sincronizar(api, usuarioId, local: local);
+      } catch (_) {}
+    }
     // Asegura que pedidos y cobros registrados durante visitas offline suban primero.
     try {
       await ColaPedidosOffline.instancia.sincronizar(api, usuarioId, local: local);
@@ -1329,10 +1504,18 @@ class ColaVisitasOffline {
     try {
       await ColaCobrosOffline.instancia.sincronizar(api, usuarioId, local: local);
     } catch (_) {}
+    final lista = pendientesDe(usuarioId);
+    if (lista.isEmpty) return 0;
     final dir = await _colaDir();
     var subidas = 0;
 
     for (final p in lista) {
+      if (p.clienteId < 0) {
+        p.ultimoError = 'Esperando a que se registre el cliente nuevo en el servidor.';
+        await _escribirItem(dir, p);
+        cambios.value++;
+        continue;
+      }
       try {
         // 1. Llegada pendiente (con su hora original).
         if (p.llegadaPendiente && p.rutaId > 0 && p.paradaId > 0) {
@@ -1364,6 +1547,7 @@ class ColaVisitasOffline {
             p.descuentoPendiente = null;
             await _escribirItem(dir, p);
           } on ApiError catch (e) {
+            debugPrint('DEBUG_LLEGADA_ERR: ${e.status} ${e.mensaje} trans=${_esFalloTransitorio(e)}');
             if (_esFalloTransitorio(e)) {
               p.ultimoError = e.avisoCorto;
               break;

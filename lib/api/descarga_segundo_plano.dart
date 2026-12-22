@@ -39,11 +39,14 @@ class DescargaSegundoPlano {
     });
   }
 
-  Future<void> programarHorario({required bool activo}) async {
+  Future<void> programarHorario({required bool activo, int desfaseMin = 0}) async {
     if (modoPrueba) return;
     _asegurarEscucha();
     try {
-      await _canal.invokeMethod<void>('programarHorario', {'activo': activo});
+      await _canal.invokeMethod<void>('programarHorario', {
+        'activo': activo,
+        'desfaseMin': desfaseMin.clamp(0, 12),
+      });
     } on MissingPluginException {
       // Fuera de Android.
     } on PlatformException {

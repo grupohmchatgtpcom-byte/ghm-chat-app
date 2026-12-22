@@ -11,6 +11,9 @@ import 'package:provider/provider.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/cache_offline.dart';
+import '../api/catalogo_offline.dart';
+import '../api/clientes_nuevos_offline.dart';
+import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
 import '../api/visitas_offline.dart';
 import '../config.dart' show apiBase;
@@ -697,7 +700,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
               ),
             )
           : null,
-      floatingActionButton: (_tabs.index == 1 && !_armando && !enOffline && _puedeCrearCliente != false)
+      floatingActionButton: (_tabs.index == 1 && !_armando && _puedeCrearCliente != false)
           ? FloatingActionButton.extended(
               key: const ValueKey('mc_fab_nuevo_cliente'),
               onPressed: _abrirNuevoCliente,
@@ -710,11 +713,41 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     );
   }
 
-  // ── Nuevo cliente desde Mis clientes (FAB) ──
+  // ── Nuevo cliente desde Mis clientes (FAB, online y offline) ──
 
   List<Map<String, dynamic>>? _locsNuevoCliente;
   int _locPredetNuevoCliente = 0;
   bool? _puedeCrearCliente;
+
+  Future<List<Map<String, dynamic>>> _ubicacionesRespaldoOffline() async {
+    final enCache = await widget.api.leerCache('/rutas/chat/cliente-nuevo/datos');
+    if (enCache != null && aBool(enCache['puede_crear'])) {
+      final locs = aListaDeMapas(enCache['ubicaciones']);
+      if (locs.isNotEmpty) {
+        _locPredetNuevoCliente = aInt(enCache['predeterminada_id']);
+        return locs;
+      }
+    }
+    if (_miUid > 0) {
+      final posIni = await PosOffline.leerInicioCache(_miUid, 'pedido');
+      if (posIni != null) {
+        final locs = aListaDeMapas(posIni['ubicaciones']);
+        if (locs.isNotEmpty) {
+          _locPredetNuevoCliente = aInt(posIni['ubicacion']);
+          return locs;
+        }
+      }
+      final resCat = await CatalogoOffline.instancia.listarResumenes(_miUid);
+      if (resCat.isNotEmpty) {
+        final locs = [
+          for (final r in resCat.values) {'id': r.locationId, 'nombre': r.nombre},
+        ];
+        _locPredetNuevoCliente = aInt(locs.first['id']);
+        return locs;
+      }
+    }
+    return const [];
+  }
 
   Future<void> _abrirNuevoCliente() async {
     if (_puedeCrearCliente == null || _locsNuevoCliente == null) {
@@ -728,12 +761,26 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         });
       } on ApiError catch (e) {
         if (!mounted) return;
-        avisoCorto(
-          context,
-          e.sinRed ? 'Sin conexión: no se pudieron cargar las sedes.' : e.mensaje,
-          mal: true,
-        );
-        return;
+        if (e.sinRed) {
+          final respaldoLocs = await _ubicacionesRespaldoOffline();
+          if (!mounted) return;
+          if (respaldoLocs.isNotEmpty) {
+            setState(() {
+              _puedeCrearCliente = true;
+              _locsNuevoCliente = respaldoLocs;
+            });
+          } else {
+            avisoCorto(
+              context,
+              'Sin conexión: descarga al menos un almacén o paquete offline para registrar clientes sin señal.',
+              mal: true,
+            );
+            return;
+          }
+        } else {
+          avisoCorto(context, e.mensaje, mal: true);
+          return;
+        }
       } catch (e) {
         if (!mounted) return;
         avisoCorto(context, 'No se pudieron cargar las sedes: $e', mal: true);
@@ -770,6 +817,8 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
         ubicaciones: locs,
         ubicacionInicial: locInicial,
         puedeIniciarVisita: _puedeEvaluar,
+        usuarioId: _miUid,
+        local: _app?.local,
       ),
     );
 
@@ -777,7 +826,7 @@ class _MisClientesPantallaState extends State<MisClientesPantalla> with SingleTi
     avisoCorto(context, resultado.msg.isNotEmpty ? resultado.msg : 'Cliente registrado.');
     _buscar.clear();
     unawaited(_cargarClientes(reiniciar: true));
-    if (resultado.iniciar && resultado.id > 0 && _puedeEvaluar) {
+    if (resultado.iniciar && resultado.id != 0 && _puedeEvaluar) {
       final cli = resultado.cliente;
       final respaldo = <String, dynamic>{
         ...cli,
@@ -3513,12 +3562,16 @@ class _HojaNuevoClienteCartera extends StatefulWidget {
     required this.ubicaciones,
     required this.ubicacionInicial,
     required this.puedeIniciarVisita,
+    this.usuarioId = 0,
+    this.local,
   });
 
   final Api api;
   final List<Map<String, dynamic>> ubicaciones;
   final int ubicacionInicial;
   final bool puedeIniciarVisita;
+  final int usuarioId;
+  final AlmacenLocal? local;
 
   @override
   State<_HojaNuevoClienteCartera> createState() => _HojaNuevoClienteCarteraState();
@@ -3595,6 +3648,41 @@ class _HojaNuevoClienteCarteraState extends State<_HojaNuevoClienteCartera> {
         msg: aTexto(resp['msg']),
       ));
     } on ApiError catch (e) {
+      if (e.sinRed) {
+        final uid = widget.usuarioId > 0
+            ? widget.usuarioId
+            : (ColaClientesNuevosOffline.enModoPrueba ? 1 : 0);
+        if (uid > 0) {
+          final ahora = HoraServidor.ahora();
+          final locNom = aTexto(
+            widget.ubicaciones.where((l) => aInt(l['id']) == _locId).firstOrNull?['nombre'],
+          );
+          final pendiente = ClienteNuevoPendiente(
+            usuarioId: uid,
+            idTemporal: ClienteNuevoPendiente.generarIdTemporal(),
+            claveEnvio: nuevoUuid(),
+            locationId: _locId,
+            locationNombre: locNom,
+            nombre: nombre,
+            apellido: _apellidoCtrl.text.trim(),
+            cedula: _cedulaCtrl.text.trim(),
+            telefono: tel,
+            direccion: dir,
+            correo: _correoCtrl.text.trim(),
+            creadoEnIso: ahora.toIso8601String(),
+            timestampMs: ahora.millisecondsSinceEpoch,
+          );
+          await ColaClientesNuevosOffline.instancia.encolar(pendiente, local: widget.local);
+          if (!mounted) return;
+          Navigator.of(context).pop((
+            id: pendiente.idTemporal,
+            cliente: pendiente.comoFilaCartera(),
+            iniciar: iniciarVisita,
+            msg: '📥 Sin señal: cliente guardado en el teléfono. Se registrará en el servidor al reconectar.',
+          ));
+          return;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _guardando = false;

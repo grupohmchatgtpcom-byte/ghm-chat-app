@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/painting.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'catalogo_offline.dart';
 import 'fotos.dart';
 
 /// «Datos y almacenamiento» (26 oct 2026, como Telegram): cuánto ocupa en el teléfono lo bajado del chat y borrarlo.
@@ -22,6 +23,15 @@ class Almacenamiento {
     'voz': 'Notas de voz',
     'documentos': 'Documentos',
     'perfiles': 'Fotos de perfil y de grupos',
+  };
+
+  /// Categorías del paquete descargado para trabajar sin conexión.
+  static const categoriasOffline = ['catalogo_datos', 'catalogo_fotos', 'tableros_y_carteras'];
+
+  static const nombresOffline = {
+    'catalogo_datos': 'Catálogo (productos y precios)',
+    'catalogo_fotos': 'Fotos de productos offline',
+    'tableros_y_carteras': 'Tableros, rutas y clientes',
   };
 
   /// Qué se puede elegir en «Conservar multimedia» (días; 0 = siempre).
@@ -59,7 +69,7 @@ class Almacenamiento {
     return out;
   }
 
-  /// Los bytes de cada categoría.
+  /// Los bytes de cada categoría de la caché del chat.
   static Future<Map<String, int>> medir() async {
     final m = {for (final c in categorias) c: 0};
     for (final (cat, f) in await _archivos()) {
@@ -69,6 +79,55 @@ class Almacenamiento {
     }
     return m;
   }
+
+  static Future<int> _bytesDeCarpeta(Directory dir) async {
+    var suma = 0;
+    try {
+      if (!await dir.exists()) return 0;
+      await for (final e in dir.list(recursive: true, followLinks: false)) {
+        if (e is File && !e.path.endsWith('.parcial') && !e.path.endsWith('.tmp')) {
+          try {
+            suma += await e.length();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return suma;
+  }
+
+  /// Mide el espacio ocupado por el material sin conexión (catálogo, fotos de productos, carteras y tableros).
+  static Future<Map<String, int>> medirOffline() async {
+    final desgloseCat = await CatalogoOffline.instancia.medirDesglose();
+    var tableros = 0;
+    try {
+      final support = await getApplicationSupportDirectory();
+      for (final sub in const [
+        'visitas_offline',
+        'pos_offline',
+        'cobros_offline',
+        'agenda_offline',
+        'predespacho_offline',
+        'rutas_entrega_offline',
+        'clientes_nuevos_offline',
+      ]) {
+        tableros += await _bytesDeCarpeta(Directory('${support.path}/$sub'));
+      }
+    } catch (_) {}
+    try {
+      final docs = await getApplicationDocumentsDirectory();
+      for (final sub in const ['visitas_offline', 'cobros_offline', 'cobros_cola', 'conteos_offline', 'checkin_diario_cola']) {
+        tableros += await _bytesDeCarpeta(Directory('${docs.path}/$sub'));
+      }
+    } catch (_) {}
+    return {
+      'catalogo_datos': desgloseCat.bytesDatos,
+      'catalogo_fotos': desgloseCat.bytesFotos,
+      'tableros_y_carteras': tableros,
+    };
+  }
+
+  /// Elimina fotos de productos huérfanas que ya no referencia ningún almacén descargado.
+  static Future<int> limpiarFotosProductosHuerfanas() => CatalogoOffline.instancia.limpiarFotosHuerfanas();
 
   /// Borra lo de esas categorías. Devuelve cuántos bytes se liberaron.
   static Future<int> borrar(Set<String> cats) async {

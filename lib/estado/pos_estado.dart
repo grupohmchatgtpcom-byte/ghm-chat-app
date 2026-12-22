@@ -2084,9 +2084,45 @@ class PosEstado extends ChangeNotifier {
     }
   }
 
+  /// Último pedido/cotización/solicitud guardado en la cola offline durante esta sesión (para compartir su PDF provisional).
+  PedidoPendiente? ultimoPedidoOffline;
+
+  List<Map<String, dynamic>> _armarLineasResumen() {
+    final res = <Map<String, dynamic>>[];
+    for (final l in lineas) {
+      final calc = l.calculada;
+      final precioBase = aNumONulo(calc?['precio_unitario']) ??
+          aNumONulo(calc?['precio']) ??
+          l.producto.precioCombo ??
+          (l.producto.precios.isNotEmpty
+              ? aNumONulo((l.producto.precios.where((o) => aTexto(o['tipo']) == l.tipoPrecio).firstOrNull ?? l.producto.precios.first)['monto'])
+              : null) ??
+          l.producto.precioFicha ??
+          l.producto.costo ??
+          0.0;
+      final dto = l.dtoPct ?? aNum(calc?['dto_pct']);
+      final sub = aNumONulo(calc?['subtotal']) ??
+          aNumONulo(calc?['total']) ??
+          ((precioBase * l.cantidad * (1 - (dto.clamp(0, 100) / 100))) * 100).roundToDouble() / 100;
+      res.add({
+        'variation_id': l.producto.variationId,
+        'nombre': l.producto.nombre,
+        'sku': l.producto.sku,
+        'unidad': l.producto.unidad,
+        'cantidad': l.cantidad,
+        'precio_unit': (precioBase * 100).roundToDouble() / 100,
+        if (dto > 0) 'dto_pct': dto,
+        'subtotal': sub,
+        if (l.nota.trim().isNotEmpty) 'nota': l.nota.trim(),
+      });
+    }
+    return res;
+  }
+
   /// Guarda. Devuelve el mensaje del servidor (o el de cola offline si se guardó sin red); lanza [ApiError] con su motivo.
   Future<String> guardar() async {
     guardando = true;
+    ultimoPedidoOffline = null;
     notifyListeners();
     final payload = <String, dynamic>{
       ..._cabecera(),
@@ -2096,6 +2132,42 @@ class PosEstado extends ChangeNotifier {
       if (conv > 0) 'conv': conv,
       'clave_envio': claveEnvio,
     };
+    if (aInt(cliente?['id']) < 0 && !esVenta && !editandoCotizacion && colaPedidos != null && miId > 0) {
+      try {
+        final ahoraSql = HoraServidor.formatoSql();
+        final nombreCli = aTexto(cliente?['customer_name']).isNotEmpty ? aTexto(cliente?['customer_name']) : aTexto(cliente?['text']);
+        final pendiente = PedidoPendiente(
+          claveEnvio: claveEnvio,
+          usuarioId: miId,
+          tipo: tipo,
+          ubicacionId: ubicacion,
+          ubicacionNombre: nombreUbicacion,
+          clienteId: aInt(cliente?['id']),
+          clienteNombre: nombreCli,
+          conv: conv,
+          unidades: unidades,
+          totalEstimado: total ?? 0,
+          costoEstimado: costoTotal,
+          condicion: condicion,
+          moneda: moneda,
+          creadoEn: ahoraSql,
+          timestampMs: HoraServidor.ahora().millisecondsSinceEpoch,
+          payload: payload,
+          lineasResumen: _armarLineasResumen(),
+        );
+        await colaPedidos!.encolar(pendiente, local: _local);
+        ultimoPedidoOffline = pendiente;
+        encoladoOffline = true;
+        _envioHecho(const {});
+        _olvidarBorrador();
+        unawaited(colaPedidos!.sincronizar(api, miId, local: _local));
+        final quien = esCotizacion ? 'cotización guardada' : (esPedido ? 'pedido guardado' : 'solicitud guardada');
+        return '📥 Cliente nuevo pendiente de señal: $quien en el teléfono (${pendiente.horaCorta}). Se enviará apenas se registre el cliente.';
+      } finally {
+        guardando = false;
+        notifyListeners();
+      }
+    }
     try {
       final r = exigirExito(await api.postJson('/pos/guardar', payload));
       encoladoOffline = false;
@@ -2126,8 +2198,10 @@ class PosEstado extends ChangeNotifier {
           creadoEn: ahoraSql,
           timestampMs: HoraServidor.ahora().millisecondsSinceEpoch,
           payload: payload,
+          lineasResumen: _armarLineasResumen(),
         );
         await colaPedidos!.encolar(pendiente, local: _local);
+        ultimoPedidoOffline = pendiente;
         encoladoOffline = true;
         _envioHecho(const {});
         _olvidarBorrador();

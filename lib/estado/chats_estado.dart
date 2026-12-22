@@ -9,12 +9,15 @@ import '../api/api.dart';
 import '../api/avisos_push.dart';
 import '../api/catalogo_offline.dart';
 import '../api/checkin_diario_offline.dart';
+import '../api/clientes_nuevos_offline.dart';
 import '../api/cobros_offline.dart';
 import '../api/conteos_offline.dart';
 import '../api/fotos.dart';
 import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
 import '../api/predespacho_offline.dart';
+import '../api/red_telefono.dart';
+import '../api/rutas_entrega_offline.dart';
 import '../api/tiempo_real.dart';
 import '../api/ubicacion_en_vivo.dart';
 import '../api/visitas_offline.dart';
@@ -40,10 +43,23 @@ import 'conversacion_estado.dart';
 /// sondea cada 4-8 s. Con la app en segundo plano no se sondea ni se escucha:
 /// los avisos van por FCM.
 class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
-  ChatsEstado(this.api, {Map<String, dynamic>? tiempoReal, this.observarCicloDeVida = true, this.local, this.miId = 0, this.esAdmin = false})
-      : cola = ColaEnvio(api, local, miId) {
+  ChatsEstado(
+    this.api, {
+    Map<String, dynamic>? tiempoReal,
+    this.observarCicloDeVida = true,
+    bool? escucharRed,
+    this.local,
+    this.miId = 0,
+    this.esAdmin = false,
+  })  : _escucharRed = escucharRed ?? observarCicloDeVida,
+        cola = ColaEnvio(api, local, miId) {
     if (observarCicloDeVida) {
       WidgetsBinding.instance.addObserver(this);
+      RedTelefono.instancia.iniciarEscucha();
+    }
+    if (_escucharRed) {
+      _conectadoPrevio = RedTelefono.instancia.conectadoActual.value;
+      RedTelefono.instancia.conectadoActual.addListener(_alCambiarConexionRed);
     }
     final canal = aTexto(tiempoReal?['canal']);
     // Los nombres de los timbres nuevos (9 nov 2026) los dice el arranque.
@@ -68,6 +84,9 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
 
   final Api api;
   final bool observarCicloDeVida;
+  final bool _escucharRed;
+  bool? _conectadoPrevio;
+  Timer? _debounceRed;
 
   /// Lo guardado en el teléfono (lista, carpetas, mensajes, cola). Null en
   /// pruebas que no lo necesitan.
@@ -689,11 +708,13 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
           cola.pendientes.isNotEmpty ||
           (local != null &&
               (CatalogoOffline.instancia.puedeHaberPublicacionesPendientes ||
+                  ColaClientesNuevosOffline.instancia.puedeHaberPendientes ||
                   ColaPedidosOffline.instancia.puedeHaberPendientes ||
                   ColaVisitasOffline.instancia.puedeHaberPendientes ||
                   ColaCobrosOffline.instancia.puedeHaberPendientes ||
                   ColaCheckinDiarioOffline.instancia.puedeHaberPendientes ||
                   ColaPredespachoOffline.instancia.puedeHaberPendientes ||
+                  ColaEntregasRutaOffline.instancia.puedeHaberPendientes ||
                   ColaConteosOffline.instancia.puedeHaberPendientes))) {
         unawaited(vaciarCola());
       }
@@ -812,6 +833,28 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     _timer = Timer(cuando, sondear);
   }
 
+  /// Reacciona al instante (< 0.3 s) cuando Android detecta que regresó una ráfaga de señal (`false → true`),
+  /// anulando cualquier backoff pendiente y vaciando todas las colas sin esperar al reloj de sondeo.
+  void _alCambiarConexionRed() {
+    if (_cerrado) return;
+    final actual = RedTelefono.instancia.conectadoActual.value;
+    final volvioRed = actual == true && (_conectadoPrevio == false || sinRed || _fallosServidor > 0);
+    _conectadoPrevio = actual;
+    if (!volvioRed) return;
+    _fallosServidor = 0;
+    _noAntesDe = DateTime(2000);
+    _debounceRed?.cancel();
+    _debounceRed = Timer(const Duration(milliseconds: 250), () {
+      if (_cerrado) return;
+      _tr?.arrancar();
+      unawaited(vaciarCola());
+      if (observarCicloDeVida && miId > 0) {
+        unawaited(ColaAsistencia().subir(api, miId));
+      }
+      if (_enPrimerPlano) sondear();
+    });
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
@@ -843,6 +886,10 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   /// Manda lo que espera en la cola y avisa al chat abierto de cada uno.
   Future<void> vaciarCola() async {
     final hayCatalogo = local != null && CatalogoOffline.instancia.puedeHaberPublicacionesPendientes;
+    final hayClientesNuevos = local != null &&
+        miId > 0 &&
+        (ColaClientesNuevosOffline.instancia.puedeHaberPendientes ||
+            await local!.leer(ColaClientesNuevosOffline.claveBandera(miId)) == '1');
     final hayPedidos = local != null &&
         miId > 0 &&
         (ColaPedidosOffline.instancia.puedeHaberPendientes ||
@@ -863,18 +910,28 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
         miId > 0 &&
         (ColaPredespachoOffline.instancia.puedeHaberPendientes ||
             await local!.leer(ColaPredespachoOffline.claveBandera(miId)) == '1');
+    final hayEntregasRuta = local != null &&
+        miId > 0 &&
+        (ColaEntregasRutaOffline.instancia.puedeHaberPendientes ||
+            await local!.leer(ColaEntregasRutaOffline.claveBandera(miId)) == '1');
     final hayConteos = local != null &&
         miId > 0 &&
         (ColaConteosOffline.instancia.puedeHaberPendientes ||
             ((await local!.leer('u${miId}_conteos_offline_cola'))?.isNotEmpty ?? false));
+    final hayAgenda = local != null &&
+        miId > 0 &&
+        await local!.leer('u_${miId}_hay_cola_agenda') == '1';
     if (cola.pendientes.isEmpty &&
         !hayCatalogo &&
+        !hayClientesNuevos &&
         !hayPedidos &&
         !hayVisitas &&
         !hayCobros &&
         !hayCheckinDiario &&
         !hayPredespacho &&
-        !hayConteos) {
+        !hayEntregasRuta &&
+        !hayConteos &&
+        !hayAgenda) {
       return;
     }
     var alguno = false;
@@ -895,12 +952,18 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       final publicados = await CatalogoOffline.instancia.vaciarPublicaciones(api, local, miId);
       if (publicados > 0) alguno = true;
     }
-    // Primero los pedidos/cotizaciones offline: así, si pertenecen a una visita del mismo cliente que también quedó en
-    // cola, al evaluarla justo después el servidor los sella y asocia automáticamente (`PedidoDeVisita::sellar`).
+    // 1º Clientes nuevos creados offline: asignan su `id` real en servidor y lo propagan a Pedidos y Visitas en cola.
+    if (hayClientesNuevos) {
+      final clientesSubidos = await ColaClientesNuevosOffline.instancia.sincronizar(api, miId, local: local);
+      if (clientesSubidos > 0) alguno = true;
+    }
+    // 2º Pedidos/cotizaciones offline: así, si pertenecen a una visita del mismo cliente que también quedó en cola,
+    // al evaluarla justo después el servidor los sella y asocia automáticamente (`PedidoDeVisita::sellar`).
     if (hayPedidos) {
       final enviados = await ColaPedidosOffline.instancia.sincronizar(api, miId, local: local);
       if (enviados > 0) alguno = true;
     }
+    // 3º Visitas comerciales y resto de colas operativas.
     if (hayVisitas) {
       final subidas = await ColaVisitasOffline.instancia.sincronizar(api, miId, local: local);
       if (subidas > 0) alguno = true;
@@ -917,9 +980,17 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       final preSubidos = await ColaPredespachoOffline.instancia.sincronizar(api, miId, local: local);
       if (preSubidos > 0) alguno = true;
     }
+    if (hayEntregasRuta) {
+      final rutSubidos = await ColaEntregasRutaOffline.instancia.sincronizar(api, miId, local: local);
+      if (rutSubidos > 0) alguno = true;
+    }
     if (hayConteos) {
       final conteosSubidos = await ColaConteosOffline.instancia.sincronizar(api, miId, local: local);
       if (conteosSubidos > 0) alguno = true;
+    }
+    if (hayAgenda) {
+      final agendaSubidas = await AgendaOffline.instancia.sincronizarColaPendiente(api, miId, local: local);
+      if (agendaSubidas > 0) alguno = true;
     }
     if (alguno) sondear();
   }
@@ -959,11 +1030,15 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   void dispose() {
     _cerrado = true;
     _timer?.cancel();
+    _debounceRed?.cancel();
     _repaso?.cancel();
     _relojEscribiendo?.cancel();
     _junta?.cancel();
     _toques?.cancel();
     _tr?.cerrar();
+    if (_escucharRed) {
+      RedTelefono.instancia.conectadoActual.removeListener(_alCambiarConexionRed);
+    }
     if (observarCicloDeVida) {
       WidgetsBinding.instance.removeObserver(this);
     }

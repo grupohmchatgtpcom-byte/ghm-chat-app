@@ -104,13 +104,20 @@ class SincronizadorOffline extends ChangeNotifier {
     return null;
   }
 
-  /// Calcula la fecha/hora exacta del próximo turno automático (`1:00 a. m.` o `12:00 p. m.`) posterior a [desde].
-  static DateTime proximoHorarioAutomatico(DateTime desde) {
+  /// Desfase determinista de `0..12` minutos por usuario para escalonar las descargas de `1:00 a. m.` y `12:00 p. m.`
+  /// y evitar que todos los teléfonos golpeen al servidor en el mismo segundo.
+  static int desfaseMinutosDeUsuario(int usuarioId) => usuarioId <= 0 ? 0 : ((usuarioId * 7) % 13);
+
+  /// Calcula la fecha/hora exacta del próximo turno automático (`1:00 a. m.` o `12:00 p. m.`) posterior a [desde],
+  /// aplicando el desfase determinista de [usuarioId] cuando se conoce (`0..12 min`).
+  static DateTime proximoHorarioAutomatico(DateTime desde, {int usuarioId = 0}) {
+    final minOffset = desfaseMinutosDeUsuario(usuarioId);
+    final segOffset = usuarioId <= 0 ? 2 : (((usuarioId * 13) % 50) + 2);
     DateTime? mejor;
     for (var dias = 0; dias <= 1; dias++) {
       final base = DateTime(desde.year, desde.month, desde.day).add(Duration(days: dias));
       for (final h in horasAutomaticas) {
-        final cand = DateTime(base.year, base.month, base.day, h, 0, 2);
+        final cand = DateTime(base.year, base.month, base.day, h, minOffset, segOffset);
         if (cand.isAfter(desde) && (mejor == null || cand.isBefore(mejor))) {
           mejor = cand;
         }
@@ -126,6 +133,8 @@ class SincronizadorOffline extends ChangeNotifier {
     required Arranque? Function() leerArranque,
     ChatsEstado? Function()? leerChats,
   }) {
+    final uidActual = leerArranque()?.usuarioId ?? _usuarioResumen;
+    if (uidActual > 0) _usuarioResumen = uidActual;
     _accionHorarioVivo = () async {
       final arr = leerArranque();
       if (arr == null) return;
@@ -142,7 +151,10 @@ class SincronizadorOffline extends ChangeNotifier {
       _rearmarTimerHorario();
     };
     _rearmarTimerHorario();
-    unawaited(DescargaSegundoPlano.instancia.programarHorario(activo: activo));
+    unawaited(DescargaSegundoPlano.instancia.programarHorario(
+      activo: activo,
+      desfaseMin: desfaseMinutosDeUsuario(uidActual),
+    ));
   }
 
   void _rearmarTimerHorario() {
@@ -150,7 +162,7 @@ class SincronizadorOffline extends ChangeNotifier {
     _timerHorario = null;
     if (!activo || _accionHorarioVivo == null) return;
     final ref = ahora();
-    final prox = proximoHorarioAutomatico(ref);
+    final prox = proximoHorarioAutomatico(ref, usuarioId: _usuarioResumen);
     final espera = prox.difference(ref);
     final duracion = espera.isNegative ? const Duration(seconds: 5) : espera;
     _timerHorario = Timer(duracion, () {
@@ -201,7 +213,11 @@ class SincronizadorOffline extends ChangeNotifier {
       detener();
     }
     _rearmarTimerHorario();
-    unawaited(DescargaSegundoPlano.instancia.programarHorario(activo: valor));
+    final uid = arranque?.usuarioId ?? _usuarioResumen;
+    unawaited(DescargaSegundoPlano.instancia.programarHorario(
+      activo: valor,
+      desfaseMin: desfaseMinutosDeUsuario(uid),
+    ));
     notifyListeners();
     await local?.guardar(claveActivo, valor ? '1' : '0');
     if (valor && api != null && local != null && arranque != null) {
@@ -782,6 +798,25 @@ class SincronizadorOffline extends ChangeNotifier {
 
     final bloques = <Future<void>>[];
 
+    // 0. Rutas activas del chofer + datos de «Nuevo cliente» para prospectar o entregar sin señal en la calle.
+    bloques.add(() async {
+      final resMias = await Future.wait([
+        pedirSeguro('/mi-panel/rutas/mias'),
+        pedirSeguro('/rutas/chat/cliente-nuevo/datos'),
+      ]);
+      final rMias = resMias[0];
+      if (rMias == null || abortar()) return;
+      final idsRutas = <int>{};
+      for (final r in aListaDeMapas(rMias['rutas'])) {
+        final rid = aInt(r['id']);
+        final est = aTexto(r['estado']);
+        if (rid > 0 && est != 'terminada') idsRutas.add(rid);
+      }
+      await Future.wait([
+        for (final rid in idsRutas.take(6)) pedirSeguro('/mi-panel/rutas/$rid', soloSiFalta: true),
+      ]);
+    }());
+
     // A. Pedidos completos de Mi panel (alcances + estados base + fichas completas de pedidos).
     if (p.ve('pedidos')) {
       bloques.add(() async {
@@ -1119,13 +1154,145 @@ class SincronizadorOffline extends ChangeNotifier {
 
     if (p.ve('verificacion_pagos_tienda')) {
       bloques.add(() async {
-        await pedirSeguro('/mi-panel/verificacion-pagos-tienda/resumen');
+        await Future.wait([
+          pedirSeguro('/mi-panel/verificacion-pagos-tienda/resumen'),
+          pedirSeguro('/mi-panel/verificacion-pagos-tienda/datos'),
+        ]);
       }());
     }
 
     if (p.ve('entregas_ghm')) {
       bloques.add(() async {
-        await pedirSeguro('/mi-panel/entregas-ghm/resumen');
+        await Future.wait([
+          pedirSeguro('/mi-panel/entregas-ghm/resumen'),
+          pedirSeguro('/mi-panel/entregas-ghm/lista'),
+        ]);
+      }());
+    }
+
+    // I. Resto de módulos de Mi panel visibles para el usuario (Tareas, Observaciones, Planificación, Prospectos,
+    // Traslados, Flujo de caja, Egresos, Asistencias, Visitas, Colaboradores, Inventario y Descuentos).
+    if (p.ve('tareas')) {
+      bloques.add(() async {
+        if (await pedirSeguro('/mi-panel/tareas') != null) count++;
+      }());
+    }
+
+    if (p.ve('observaciones')) {
+      bloques.add(() async {
+        if (await pedirSeguro('/mi-panel/observaciones') != null) count++;
+      }());
+    }
+
+    if (p.ve('planificacion_diaria') || clavesHerr.contains('planificacion_diaria')) {
+      bloques.add(() async {
+        await Future.wait([
+          if (p.ve('planificacion_diaria')) pedirSeguro('/mi-panel/planificacion-diaria/resumen'),
+          if (p.ve('planificacion_diaria')) pedirSeguro('/mi-panel/planificacion-diaria/datos'),
+          pedirSeguro('/planificacion-diaria/inicio'),
+        ]);
+        count++;
+      }());
+    }
+
+    if (clavesHerr.contains('planificacion')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/planificacion/chat/inicio'),
+          pedirSeguro('/planificacion/chat/datos'),
+        ]);
+      }());
+    }
+
+    if (p.ve('prospectos')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/mi-panel/prospectos/inicio'),
+          pedirSeguro('/mi-panel/prospectos/lista'),
+        ]);
+        count++;
+      }());
+    }
+
+    if (p.ve('traslados')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/mi-panel/traslados/inicio'),
+          pedirSeguro('/mi-panel/traslados/datos'),
+        ]);
+        count++;
+      }());
+    }
+
+    if (p.ve('flujo_caja')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/mi-panel/flujo-caja/resumen'),
+          pedirSeguro('/mi-panel/flujo-caja/inicio'),
+          pedirSeguro('/mi-panel/flujo-caja/datos'),
+        ]);
+        count++;
+      }());
+    }
+
+    if (p.ve('egresos')) {
+      bloques.add(() async {
+        if (await pedirSeguro('/mi-panel/egresos') != null) count++;
+      }());
+    }
+
+    if (p.ve('asistencias')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/mi-panel/asistencias/resumen'),
+          pedirSeguro('/mi-panel/asistencias/datos'),
+        ]);
+        count++;
+      }());
+    }
+
+    if (p.ve('visitas')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/mi-panel/visitas/resumen'),
+          pedirSeguro('/mi-panel/visitas/inicio'),
+          pedirSeguro('/mi-panel/visitas/datos'),
+        ]);
+        count++;
+      }());
+    }
+
+    if (p.ve('colaboradores')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/mi-panel/colaboradores/resumen'),
+          pedirSeguro('/mi-panel/colaboradores/lista'),
+        ]);
+        count++;
+      }());
+    }
+
+    if (p.ve('carga')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/mi-panel/inventario/carga/inicio'),
+          pedirSeguro('/mi-panel/inventario/carga/datos'),
+        ]);
+      }());
+    }
+
+    if (p.ve('descarga')) {
+      bloques.add(() async {
+        await Future.wait([
+          pedirSeguro('/mi-panel/inventario/descarga/inicio'),
+          pedirSeguro('/mi-panel/inventario/descarga/datos'),
+        ]);
+      }());
+    }
+
+    if (p.ve('descuentos') || clavesHerr.contains('descuento')) {
+      bloques.add(() async {
+        await pedirSeguro('/descuento/clientes', soloSiFalta: true);
       }());
     }
 

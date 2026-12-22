@@ -21,9 +21,17 @@ const _colores = {
   'perfiles': Color(0xFFE05A8A),
 };
 
+const _coloresOffline = {
+  'catalogo_datos': Color(0xFF16A34A),
+  'catalogo_fotos': Color(0xFF0EA5E9),
+  'tableros_y_carteras': Color(0xFFF59E0B),
+};
+
 class _AlmacenamientoPantallaState extends State<AlmacenamientoPantalla> {
   Map<String, int>? _uso;
+  Map<String, int>? _usoOffline;
   bool _borrando = false;
+  bool _limpiandoFotosOff = false;
 
   @override
   void initState() {
@@ -33,16 +41,45 @@ class _AlmacenamientoPantallaState extends State<AlmacenamientoPantalla> {
 
   Future<void> _medir() async {
     Map<String, int> m;
+    Map<String, int> mo;
     try {
       m = await Almacenamiento.medir();
     } catch (_) {
       // Sin acceso a la caché del teléfono: cero, en vez de quedarse cargando.
       m = {for (final c in Almacenamiento.categorias) c: 0};
     }
-    if (mounted) setState(() => _uso = m);
+    try {
+      mo = await Almacenamiento.medirOffline();
+    } catch (_) {
+      mo = {for (final c in Almacenamiento.categoriasOffline) c: 0};
+    }
+    if (mounted) {
+      setState(() {
+        _uso = m;
+        _usoOffline = mo;
+      });
+    }
   }
 
   int get _total => (_uso ?? const {}).values.fold(0, (a, b) => a + b);
+  int get _totalOffline => (_usoOffline ?? const {}).values.fold(0, (a, b) => a + b);
+
+  Future<void> _limpiarFotosOfflineHuerfanas() async {
+    setState(() => _limpiandoFotosOff = true);
+    final libres = await Almacenamiento.limpiarFotosProductosHuerfanas();
+    if (!mounted) return;
+    setState(() => _limpiandoFotosOff = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          libres > 0
+              ? 'Se liberaron ${Almacenamiento.legible(libres)} de fotos antiguas sin uso.'
+              : 'Todas las fotos descargadas pertenecen a productos activos de tus almacenes.',
+        ),
+      ),
+    );
+    await _medir();
+  }
 
   Future<void> _borrar() async {
     final uso = _uso ?? const <String, int>{};
@@ -158,6 +195,69 @@ class _AlmacenamientoPantallaState extends State<AlmacenamientoPantalla> {
                 ],
               ),
               GrupoAjustes(
+                titulo: 'Material sin conexión',
+                pie: 'Datos descargados (automáticamente a las 12:00 p. m. y 1:00 a. m. en Wi-Fi, o manualmente) para vender, '
+                    'visitar, entregar rutas y revisar tableros sin señal.',
+                hijos: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
+                    child: _usoOffline == null
+                        ? const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator(strokeWidth: 2.4)))
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                Almacenamiento.legible(_totalOffline),
+                                style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, letterSpacing: -0.4, color: pal.tinta),
+                              ),
+                              Text('listos para usar sin internet', style: TextStyle(fontSize: 13, color: pal.gris)),
+                              const SizedBox(height: 12),
+                              _BarraUso(
+                                uso: _usoOffline!,
+                                categorias: Almacenamiento.categoriasOffline,
+                                colores: _coloresOffline,
+                              ),
+                              const SizedBox(height: 8),
+                              for (final c in Almacenamiento.categoriasOffline)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(vertical: 5),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 10,
+                                        height: 10,
+                                        decoration: BoxDecoration(color: _coloresOffline[c], shape: BoxShape.circle),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(Almacenamiento.nombresOffline[c] ?? c, style: TextStyle(fontSize: 14.5, color: pal.tinta)),
+                                      ),
+                                      Text(
+                                        Almacenamiento.legible(_usoOffline![c] ?? 0),
+                                        style: TextStyle(fontSize: 14, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()]),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                    child: SizedBox(
+                      width: double.infinity,
+                      child: OutlinedButton.icon(
+                        onPressed: _usoOffline == null || _limpiandoFotosOff ? null : _limpiarFotosOfflineHuerfanas,
+                        icon: _limpiandoFotosOff
+                            ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.auto_fix_high_rounded, size: 18),
+                        label: const Text('Limpiar fotos de productos sin uso'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              GrupoAjustes(
                 titulo: 'Conservar multimedia',
                 pie: 'Lo bajado hace más tiempo que eso se borra solo del teléfono (se mira al abrir la app). Sigue en el servidor: '
                     'al volver a abrir una foto o un archivo, se baja otra vez.',
@@ -197,9 +297,15 @@ class _AlmacenamientoPantallaState extends State<AlmacenamientoPantalla> {
 
 /// La barra de colores con lo que ocupa cada tipo (como Telegram), con un hueco de 2 puntos entre tramos.
 class _BarraUso extends StatelessWidget {
-  const _BarraUso({required this.uso});
+  const _BarraUso({
+    required this.uso,
+    this.categorias = Almacenamiento.categorias,
+    this.colores = _colores,
+  });
 
   final Map<String, int> uso;
+  final List<String> categorias;
+  final Map<String, Color> colores;
 
   @override
   Widget build(BuildContext context) {
@@ -207,7 +313,7 @@ class _BarraUso extends StatelessWidget {
     if (total == 0) {
       return Container(height: 10, decoration: BoxDecoration(color: pal.rayaSuave, borderRadius: BorderRadius.circular(5)));
     }
-    final tramos = [for (final c in Almacenamiento.categorias) if ((uso[c] ?? 0) > 0) c];
+    final tramos = [for (final c in categorias) if ((uso[c] ?? 0) > 0) c];
     return ClipRRect(
       borderRadius: BorderRadius.circular(5),
       child: SizedBox(
@@ -216,7 +322,10 @@ class _BarraUso extends StatelessWidget {
           children: [
             for (var i = 0; i < tramos.length; i++) ...[
               if (i > 0) const SizedBox(width: 2),
-              Expanded(flex: ((uso[tramos[i]] ?? 0) * 1000 ~/ total).clamp(1, 1000), child: ColoredBox(color: _colores[tramos[i]]!)),
+              Expanded(
+                flex: ((uso[tramos[i]] ?? 0) * 1000 ~/ total).clamp(1, 1000),
+                child: ColoredBox(color: colores[tramos[i]] ?? const Color(0xFF64748B)),
+              ),
             ],
           ],
         ),

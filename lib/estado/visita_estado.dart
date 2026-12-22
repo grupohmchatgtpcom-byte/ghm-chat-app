@@ -497,6 +497,38 @@ class VisitaEstado extends ChangeNotifier {
 
   Future<void> cargar() async {
     Map<String, dynamic>? d;
+    if (clienteId < 0) {
+      final guardados = aMapa(_aRestaurar?['datos']);
+      if (guardados.isNotEmpty) {
+        d = guardados;
+        modoOffline = true;
+      } else {
+        final deOffline = await VisitasOffline.instancia.obtenerDatosEvaluacion(
+          miId > 0 ? miId : 1,
+          clienteId,
+          paradaId: paradaId,
+          rutaId: rutaId,
+          clienteRespaldo: clienteRespaldo,
+        );
+        if (deOffline != null) {
+          d = deOffline;
+          modoOffline = true;
+          datosSintetizados = aBool(deOffline['_sintetizado']);
+        } else {
+          error = 'No se pudo preparar la plantilla local para el cliente nuevo.';
+        }
+      }
+      if (d != null) {
+        _montar(d);
+        final b = _aRestaurar;
+        _aRestaurar = null;
+        if (b != null) _restaurar(b);
+        error = null;
+      }
+      notifyListeners();
+      if (datos != null && !_gpsDelBorrador) unawaited(pedirUbicacion());
+      return;
+    }
     try {
       d = exigirExito(await api.get('/rutas/evaluar/$clienteId/datos', query: {if (paradaId > 0) 'parada': '$paradaId'}));
       if (esRespuestaOffline(d)) {
@@ -833,6 +865,12 @@ class VisitaEstado extends ChangeNotifier {
         }
       }
 
+      if (clienteId < 0 && colaVisitas != null) {
+        final resOff = await _encolarOffline(elegidas);
+        unawaited(colaVisitas!.sincronizar(api, miId, local: _local));
+        return resOff;
+      }
+
       try {
         final r = exigirExito(await api.enviarConFotos(
           '/rutas/evaluar/$clienteId',
@@ -984,7 +1022,7 @@ class VisitaEstado extends ChangeNotifier {
 
   /// Fusiona pedidos, cotizaciones o solicitudes POP de este cliente en espera dentro de [ColaPedidosOffline].
   void sincronizarComprobantesLocales() {
-    if (miId <= 0 || clienteId <= 0) return;
+    if (miId <= 0 || clienteId == 0) return;
     final locales = ColaPedidosOffline.instancia.pendientesDeCliente(miId, clienteId);
     if (locales.isEmpty) return;
     final existentes = {
@@ -1017,6 +1055,11 @@ class VisitaEstado extends ChangeNotifier {
 
   /// Lo que quedó registrado en esta visita (un pedido o un cobro hecho en la web al volver a la app).
   Future<void> refrescarComprobantes() async {
+    if (clienteId < 0) {
+      sincronizarComprobantesLocales();
+      notifyListeners();
+      return;
+    }
     try {
       final d = exigirExito(await api.get('/rutas/evaluar/$clienteId/datos', query: {if (paradaId > 0) 'parada': '$paradaId'}));
       if (!esRespuestaOffline(d)) {

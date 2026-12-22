@@ -65,6 +65,7 @@ class ResumenAlmacenOffline {
     this.labelDetal = '',
     this.labelMayor = '',
     this.fotosCortadasPorRed = false,
+    this.servidorTs = '',
   });
 
   factory ResumenAlmacenOffline.fromJson(Map<String, dynamic> j) => ResumenAlmacenOffline(
@@ -79,6 +80,7 @@ class ResumenAlmacenOffline {
         labelDetal: aTexto(j['label_detal']),
         labelMayor: aTexto(j['label_mayor']),
         fotosCortadasPorRed: aBool(j['fotos_cortadas_por_red']),
+        servidorTs: aTexto(j['servidor_ts']),
       );
 
   final int locationId;
@@ -92,6 +94,7 @@ class ResumenAlmacenOffline {
   final String labelDetal;
   final String labelMayor;
   final bool fotosCortadasPorRed;
+  final String servidorTs;
 
   Map<String, dynamic> toJson() => {
         'location_id': locationId,
@@ -105,6 +108,7 @@ class ResumenAlmacenOffline {
         'label_detal': labelDetal,
         'label_mayor': labelMayor,
         'fotos_cortadas_por_red': fotosCortadasPorRed,
+        if (servidorTs.isNotEmpty) 'servidor_ts': servidorTs,
       };
 }
 
@@ -121,6 +125,7 @@ class DatosAlmacenOffline {
     required this.labelMayor,
     required this.inicio,
     required this.productos,
+    this.servidorTs = '',
   });
 
   factory DatosAlmacenOffline.fromJson(Map<String, dynamic> j) => DatosAlmacenOffline(
@@ -134,6 +139,7 @@ class DatosAlmacenOffline {
         labelMayor: aTexto(j['label_mayor']),
         inicio: aMapa(j['inicio']),
         productos: aListaDeMapas(j['productos']),
+        servidorTs: aTexto(j['servidor_ts']),
       );
 
   final int version;
@@ -146,6 +152,7 @@ class DatosAlmacenOffline {
   final String labelMayor;
   final Map<String, dynamic> inicio;
   final List<Map<String, dynamic>> productos;
+  final String servidorTs;
 
   Map<String, dynamic> toJson() => {
         'version': version,
@@ -158,6 +165,7 @@ class DatosAlmacenOffline {
         'label_mayor': labelMayor,
         'inicio': inicio,
         'productos': productos,
+        if (servidorTs.isNotEmpty) 'servidor_ts': servidorTs,
       };
 }
 
@@ -181,6 +189,11 @@ class CatalogoOffline {
   /// Carpeta de pruebas; en producción usa `getApplicationSupportDirectory()/catalogo_offline`.
   @visibleForTesting
   static Directory? carpetaDePrueba;
+
+  /// Proveedor conectado por `ColaPedidosOffline` para descontar en vivo el stock ya comprometido en pedidos pendientes.
+  static Future<Map<int, double>> Function(int usuarioId, int locationId)? proveedorStockReservado;
+
+  static String _fmtCantStock(double v) => v == v.roundToDouble() ? '${v.round()}' : v.toStringAsFixed(2);
 
   Directory? _dirBase;
   Directory? _dirFotos;
@@ -347,18 +360,75 @@ class CatalogoOffline {
 
   /// Bytes aproximados ocupados en disco por el catálogo offline (datos + fotos).
   Future<int> medirBytesTotales() async {
-    var total = 0;
+    final d = await medirDesglose();
+    return d.bytesDatos + d.bytesFotos;
+  }
+
+  /// Desglose separado entre archivos JSON de almacenes/índices y miniaturas de productos en disco.
+  Future<({int bytesDatos, int bytesFotos, int archivosFotos})> medirDesglose() async {
+    var bytesDatos = 0;
+    var bytesFotos = 0;
+    var archivosFotos = 0;
     try {
       final base = await _asegurarBase();
+      final dirFotosPath = '${base.path}/fotos';
       await for (final e in base.list(recursive: true, followLinks: false)) {
         if (e is File && !e.path.endsWith('.parcial')) {
           try {
-            total += await e.length();
+            final tam = await e.length();
+            final norm = e.path.replaceAll('\\', '/');
+            final fotosNorm = dirFotosPath.replaceAll('\\', '/');
+            if (norm.startsWith('$fotosNorm/')) {
+              bytesFotos += tam;
+              archivosFotos++;
+            } else {
+              bytesDatos += tam;
+            }
           } catch (_) {}
         }
       }
     } catch (_) {}
-    return total;
+    return (bytesDatos: bytesDatos, bytesFotos: bytesFotos, archivosFotos: archivosFotos);
+  }
+
+  /// Elimina de `catalogo_offline/fotos/` las fotos que ya no referencia ningún almacén descargado en el teléfono.
+  /// Devuelve cuántos bytes se liberaron.
+  Future<int> limpiarFotosHuerfanas() async {
+    await preparar();
+    var liberados = 0;
+    try {
+      final base = await _asegurarBase();
+      final referenciadas = <String>{};
+      await for (final e in base.list(followLinks: false)) {
+        if (e is! File) continue;
+        final nom = e.uri.pathSegments.isEmpty ? '' : e.uri.pathSegments.last;
+        if (!nom.contains('_loc_') || !nom.endsWith('.json')) continue;
+        try {
+          final dec = jsonDecode(await e.readAsString());
+          if (dec is Map<String, dynamic>) {
+            for (final p in aListaDeMapas(dec['productos'])) {
+              final u = aTexto(p['image_url']).trim();
+              if (esUrlFotoValida(u)) referenciadas.add(_nombreArchivoFoto(u));
+            }
+          }
+        } catch (_) {}
+      }
+      // Si no hay ningún almacén descargado todavía, limpiamos cualquier miniatura suelta.
+      final fotos = await _asegurarCarpetaFotos();
+      await for (final e in fotos.list(followLinks: false)) {
+        if (e is! File) continue;
+        final nom = e.uri.pathSegments.isEmpty ? '' : e.uri.pathSegments.last;
+        if (nom.isEmpty) continue;
+        if (nom.endsWith('.parcial') || !referenciadas.contains(nom)) {
+          try {
+            liberados += await e.length();
+            await e.delete();
+            _fotosExistentes.remove(nom);
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+    return liberados;
   }
 
   Future<File> _archivoIndice(int uid) async {
@@ -527,9 +597,27 @@ class CatalogoOffline {
 
     if (cancelador?.cancelado == true) throw const DescargaCatalogoCancelada();
 
-    // Descargar todas las páginas de productos (con y sin stock).
-    final productos = <Map<String, dynamic>>[];
+    // Revisamos si ya existe una copia local reciente (< 7 días) con las mismas listas base para intentar Delta Sync.
+    final previo = await leerAlmacen(usuarioId, locReal);
+    String? candidatoDeltaDesde;
+    if (previo != null &&
+        previo.productos.isNotEmpty &&
+        previo.priceDetalType == pdt &&
+        previo.priceMayorType == pmt) {
+      final tsBase = previo.servidorTs.trim().isNotEmpty ? previo.servidorTs.trim() : previo.guardadoEn.trim();
+      final dtBase = DateTime.tryParse(tsBase);
+      if (dtBase != null && DateTime.now().difference(dtBase).abs() <= const Duration(days: 7)) {
+        candidatoDeltaDesde = tsBase;
+      }
+    }
+
+    // Descargar páginas de productos (en modo Delta si el servidor lo confirma con `modo_delta: true`, o completo).
+    var productos = <Map<String, dynamic>>[];
     final porId = <int, Map<String, dynamic>>{};
+    final idsTocadosDelta = <int>{};
+    final eliminadosDelta = <int>{};
+    var esDeltaEfectivo = false;
+    var servidorTsNuevo = '';
     var pagina = 1;
     var ultima = 1;
     var totalEstimado = 0;
@@ -543,7 +631,23 @@ class CatalogoOffline {
         'stock_filter': '',
         'per_page': '500',
         'page': '$pagina',
+        if (candidatoDeltaDesde != null) 'updated_since': candidatoDeltaDesde,
       });
+      if (pagina == 1) {
+        esDeltaEfectivo = candidatoDeltaDesde != null && aBool(r['modo_delta']);
+        if (!esDeltaEfectivo) {
+          // Si el servidor no aplicó `modo_delta`, esta respuesta YA es la página 1 completa: seguimos sin desperdiciar red.
+          candidatoDeltaDesde = null;
+        } else if (r['eliminados_ids'] is List) {
+          for (final eid in r['eliminados_ids'] as List) {
+            final idElim = aInt(eid);
+            if (idElim > 0) eliminadosDelta.add(idElim);
+          }
+        }
+        if (aTexto(r['servidor_ts']).isNotEmpty) {
+          servidorTsNuevo = aTexto(r['servidor_ts']);
+        }
+      }
       ultima = max(1, aInt(r['last_page']));
       final totalSrv = aInt(r['total']);
       if (totalSrv > totalEstimado) totalEstimado = totalSrv;
@@ -556,6 +660,7 @@ class CatalogoOffline {
         item['_precios_mayor'] = <String, dynamic>{
           if (pmt.isNotEmpty) pmt: item['price_mayor'],
         };
+        if (id > 0) idsTocadosDelta.add(id);
         if (id > 0 && porId.containsKey(id)) {
           final idx = productos.indexWhere((x) => aInt(x['id']) == id);
           if (idx >= 0) productos[idx] = item;
@@ -568,48 +673,87 @@ class CatalogoOffline {
       avisar(
         'productos',
         productos.length,
-        totalEstimado > 0 ? totalEstimado : productos.length,
-        'Descargando productos…',
+        totalEstimado > 0 ? totalEstimado : max(1, productos.length),
+        esDeltaEfectivo ? 'Actualizando cambios recientes…' : 'Descargando productos…',
         nombreAlmacen,
       );
       pagina++;
     } while (pagina <= ultima);
 
-    if (cancelador?.cancelado == true) throw const DescargaCatalogoCancelada();
-
-    // Fusión de `filtro_tipo` para el modo «Filtros por vehículo».
-    avisar('filtros', 0, 1, 'Sincronizando filtros por vehículo…', nombreAlmacen);
-    try {
-      final rf = await api.get('/catalogo/productos', query: {
-        'location_id': '$locReal',
-        'modo': 'filtros',
-        'stock_filter': '',
-        'per_page': 'todos',
-        if (pdt.isNotEmpty) 'price_detal_type': pdt,
-        if (pmt.isNotEmpty) 'price_mayor_type': pmt,
-      });
-      for (final fItem in aListaDeMapas(rf['data'])) {
-        final id = aInt(fItem['id']);
-        final tipo = aTexto(fItem['filtro_tipo']);
-        final existente = porId[id];
-        if (existente != null) {
-          existente['_es_filtro'] = true;
-          if (tipo.isNotEmpty) existente['filtro_tipo'] = tipo;
-          if ((existente['sirve_para'] is! List || (existente['sirve_para'] as List).isEmpty) && fItem['sirve_para'] is List) {
-            existente['sirve_para'] = fItem['sirve_para'];
+    if (esDeltaEfectivo && previo != null) {
+      // Fusión incremental en memoria sobre la copia previa del almacén.
+      final fusionados = <Map<String, dynamic>>[];
+      final fusionPorId = <int, Map<String, dynamic>>{};
+      for (final viejo in previo.productos) {
+        final id = aInt(viejo['id']);
+        if (id > 0 && eliminadosDelta.contains(id)) continue;
+        final nuevo = id > 0 ? porId[id] : null;
+        if (nuevo != null) {
+          // Conserva metadatos de filtros previos si la fila sigue vigente hasta refrescarlos abajo.
+          if (!nuevo.containsKey('_es_filtro') && viejo.containsKey('_es_filtro')) {
+            nuevo['_es_filtro'] = viejo['_es_filtro'];
           }
-          if ((existente['equivale_a'] is! List || (existente['equivale_a'] as List).isEmpty) && fItem['equivale_a'] is List) {
-            existente['equivale_a'] = fItem['equivale_a'];
+          if (!nuevo.containsKey('filtro_tipo') && viejo.containsKey('filtro_tipo')) {
+            nuevo['filtro_tipo'] = viejo['filtro_tipo'];
           }
+          fusionados.add(nuevo);
+          fusionPorId[id] = nuevo;
+        } else {
+          final copiaViejo = Map<String, dynamic>.from(viejo);
+          fusionados.add(copiaViejo);
+          if (id > 0) fusionPorId[id] = copiaViejo;
         }
       }
-    } catch (_) {
-      // No crítico: los productos igualmente quedan con `sirve_para` y `equivale_a`.
+      for (final nuevo in productos) {
+        final id = aInt(nuevo['id']);
+        if (id <= 0 || eliminadosDelta.contains(id) || fusionPorId.containsKey(id)) continue;
+        fusionados.add(nuevo);
+        fusionPorId[id] = nuevo;
+      }
+      productos = fusionados;
+      porId
+        ..clear()
+        ..addAll(fusionPorId);
     }
 
     if (cancelador?.cancelado == true) throw const DescargaCatalogoCancelada();
 
-    // Precios de listas adicionales del mismo almacén (hasta 3 combinaciones extra).
+    // Fusión de `filtro_tipo` para el modo «Filtros por vehículo» (en Delta solo si hubo productos nuevos o modificados).
+    if (!esDeltaEfectivo || idsTocadosDelta.isNotEmpty) {
+      avisar('filtros', 0, 1, 'Sincronizando filtros por vehículo…', nombreAlmacen);
+      try {
+        final rf = await api.get('/catalogo/productos', query: {
+          'location_id': '$locReal',
+          'modo': 'filtros',
+          'stock_filter': '',
+          'per_page': 'todos',
+          if (pdt.isNotEmpty) 'price_detal_type': pdt,
+          if (pmt.isNotEmpty) 'price_mayor_type': pmt,
+          if (esDeltaEfectivo && candidatoDeltaDesde != null) 'updated_since': candidatoDeltaDesde,
+        });
+        for (final fItem in aListaDeMapas(rf['data'])) {
+          final id = aInt(fItem['id']);
+          final tipo = aTexto(fItem['filtro_tipo']);
+          final existente = porId[id];
+          if (existente != null) {
+            existente['_es_filtro'] = true;
+            if (tipo.isNotEmpty) existente['filtro_tipo'] = tipo;
+            if ((existente['sirve_para'] is! List || (existente['sirve_para'] as List).isEmpty) && fItem['sirve_para'] is List) {
+              existente['sirve_para'] = fItem['sirve_para'];
+            }
+            if ((existente['equivale_a'] is! List || (existente['equivale_a'] as List).isEmpty) && fItem['equivale_a'] is List) {
+              existente['equivale_a'] = fItem['equivale_a'];
+            }
+          }
+        }
+      } catch (_) {
+        // No crítico: los productos igualmente quedan con `sirve_para` y `equivale_a`.
+      }
+    }
+
+    if (cancelador?.cancelado == true) throw const DescargaCatalogoCancelada();
+
+    // Precios de listas adicionales del mismo almacén (en Delta solo consulta los productos modificados).
     final extraPdts = [
       for (final x in aListaDeMapas(ubicacion['detal']))
         if (aTexto(x['k']).isNotEmpty && aTexto(x['k']) != pdt) aTexto(x['k']),
@@ -618,7 +762,9 @@ class CatalogoOffline {
       for (final x in aListaDeMapas(ubicacion['mayor']))
         if (aTexto(x['k']).isNotEmpty && aTexto(x['k']) != pmt) aTexto(x['k']),
     ];
-    final pasadasExtra = min(3, max(extraPdts.length, extraPmts.length));
+    final pasadasExtra = (!esDeltaEfectivo || idsTocadosDelta.isNotEmpty)
+        ? min(3, max(extraPdts.length, extraPmts.length))
+        : 0;
     for (var i = 0; i < pasadasExtra; i++) {
       if (cancelador?.cancelado == true) throw const DescargaCatalogoCancelada();
       final pD = i < extraPdts.length ? extraPdts[i] : pdt;
@@ -637,6 +783,7 @@ class CatalogoOffline {
             'stock_filter': '',
             'per_page': '500',
             'page': '$pg',
+            if (esDeltaEfectivo && candidatoDeltaDesde != null) 'updated_since': candidatoDeltaDesde,
           });
           ult = max(1, aInt(rp['last_page']));
           for (final row in aListaDeMapas(rp['data'])) {
@@ -666,6 +813,7 @@ class CatalogoOffline {
     avisar('guardando', 1, 1, 'Guardando catálogo en el teléfono…', nombreAlmacen);
 
     final ahoraIso = DateTime.now().toIso8601String();
+    final tsEfectivo = servidorTsNuevo.isNotEmpty ? servidorTsNuevo : ahoraIso;
     final datos = DatosAlmacenOffline(
       version: _versionFormato,
       guardadoEn: ahoraIso,
@@ -677,6 +825,7 @@ class CatalogoOffline {
       labelMayor: labelMayor,
       inicio: inicio,
       productos: productos,
+      servidorTs: tsEfectivo,
     );
 
     final archivoLoc = await _archivoAlmacen(usuarioId, locReal);
@@ -709,6 +858,7 @@ class CatalogoOffline {
       priceMayorType: pmt,
       labelDetal: labelDetal,
       labelMayor: labelMayor,
+      servidorTs: tsEfectivo,
     );
     final indice = await listarResumenes(usuarioId);
     indice[locReal] = resumen;
@@ -778,6 +928,7 @@ class CatalogoOffline {
         labelDetal: labelDetal,
         labelMayor: labelMayor,
         fotosCortadasPorRed: fotosCortadasPorRed || cancelador?.cancelado == true,
+        servidorTs: tsEfectivo,
       );
       indice[locReal] = resumen;
       await _guardarIndice(usuarioId, indice);
@@ -1148,9 +1299,44 @@ class CatalogoOffline {
       if (extra != null) almacenes.add(extra);
     }
 
-    final baseLista = almacenes.length == 1
+    final baseListaCruda = almacenes.length == 1
         ? _proyectarListaSimple(principal, pdt: pdt, pmt: pmt)
         : _unirAlmacenes(almacenes, pdt: pdt, pmt: pmt);
+
+    // Descuenta en vivo las unidades reservadas en pedidos/solicitudes en cola offline (`ColaPedidosOffline`) de estos almacenes.
+    final reservadoPorVariacion = <int, double>{};
+    final provResv = proveedorStockReservado;
+    if (provResv != null && usuarioId > 0) {
+      for (final alm in almacenes) {
+        try {
+          final mapaLoc = await provResv(usuarioId, alm.locationId);
+          for (final entry in mapaLoc.entries) {
+            if (entry.value > 0) {
+              reservadoPorVariacion[entry.key] = (reservadoPorVariacion[entry.key] ?? 0.0) + entry.value;
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    final baseLista = reservadoPorVariacion.isEmpty
+        ? baseListaCruda
+        : [
+            for (final item in baseListaCruda)
+              () {
+                final resv = reservadoPorVariacion[aInt(item['id'])] ?? 0.0;
+                if (resv <= 0 || item['stock'] == null) return item;
+                final stockOrig = aNum(item['stock']);
+                final nuevoStock = max(0.0, ((stockOrig - resv) * 100).roundToDouble() / 100);
+                return <String, dynamic>{
+                  ...item,
+                  'stock_original': stockOrig,
+                  'reservado_cola': (resv * 100).roundToDouble() / 100,
+                  'stock': nuevoStock,
+                  'stock_texto': '${_fmtCantStock(nuevoStock)} (${_fmtCantStock(resv)} en cola)',
+                };
+              }(),
+          ];
 
     final nombreLugar = almacenes.length == 1
         ? principal.locationName

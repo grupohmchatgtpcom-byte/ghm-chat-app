@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.0.2",
+    "build": 128,
+    "fecha": "2026-12-22",
+    "novedades": [
+      {
+        "emoji": "⚡",
+        "titulo": "Catálogo incremental (Delta Sync) y despertador automático en Wi-Fi",
+        "texto": "Las descargas de las 12:00 p. m. y 1:00 a. m. ahora bajan solo los productos nuevos o modificados en segundos, despiertan en segundo plano si estás en Wi-Fi, comprimen fotos preventivamente y precargan todos tus tableros de Mi panel."
+      },
+      {
+        "emoji": "🚚",
+        "titulo": "Entregas de ruta para choferes y cadena Nuevo cliente → Pedido → Visita sin señal",
+        "texto": "Los choferes pueden marcar paradas entregadas, lugar cerrado o problemas sin cobertura; y los vendedores pueden crear un cliente nuevo, montarle pedido y evaluar su visita 100 % offline con envío automático en ráfagas de señal."
+      },
+      {
+        "emoji": "🧮",
+        "titulo": "Descuento en vivo de facturas cobradas y stock reservado en cola",
+        "texto": "Los cobros y pedidos registrados sin conexión descuentan al instante el saldo disponible de las facturas del cliente y el stock del almacén para evitar dobles cobros o sobreventas."
+      },
+      {
+        "emoji": "📄",
+        "titulo": "Bandeja central de envíos pendientes y comprobantes PDF sin internet",
+        "texto": "Consulta todas tus colas pendientes desde Mi panel o Ajustes y genera/comparte en PDF provisional cualquier cotización, pedido o recibo de cobro aunque sigas sin señal."
+      }
+    ]
+  },
+  {
     "version": "1.0.1",
     "build": 127,
     "fecha": "2026-12-22",

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../api/api.dart';
 import '../api/borradores.dart';
+import '../api/pdf_comprobante_offline.dart';
 import '../api/pos_offline.dart';
 import '../estado/app_estado.dart';
 import '../estado/pos_estado.dart';
@@ -501,9 +502,31 @@ class _PosSolicitudPantallaState extends State<PosSolicitudPantalla> {
                             borderRadius: BorderRadius.circular(10),
                             border: Border.all(color: pal.claro(const Color(0xFFBFDBFE))),
                           ),
-                          child: Text(
-                            '⏳ Tienes ${pend.length} ${pend.length == 1 ? 'solicitud' : 'solicitudes'} en cola sin señal (suben automáticamente al volver internet).',
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(azulGhm)),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '⏳ Tienes ${pend.length} ${pend.length == 1 ? 'solicitud' : 'solicitudes'} en cola sin señal (suben automáticamente al volver internet).',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(azulGhm)),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              TextButton.icon(
+                                key: const ValueKey('btn_pos_pdf_cola_offline'),
+                                style: TextButton.styleFrom(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                ),
+                                onPressed: () async {
+                                  final err = await PdfComprobanteOffline.compartirPedido(pend.last);
+                                  if (err != null && context.mounted) {
+                                    avisoCorto(context, err, mal: true);
+                                  }
+                                },
+                                icon: const Icon(Icons.picture_as_pdf_rounded, size: 16),
+                                label: const Text('PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                              ),
+                            ],
                           ),
                         );
                       },
@@ -1475,11 +1498,25 @@ class _RevisarState extends State<_Revisar> {
       final hacer = await _avisoSinDescuento();
       if (hacer != true || !mounted) return;
     }
+    final messenger = ScaffoldMessenger.maybeOf(context);
     try {
       final msg = await _e.guardar();
       if (!mounted) return;
       await avisarEnvioRepetido(context, _e.avisoEnvio);
-      if (mounted) Navigator.of(context).pop(msg);
+      if (!mounted) return;
+      final pedOffline = _e.encoladoOffline ? _e.ultimoPedidoOffline : null;
+      if (pedOffline != null) {
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text('${pedOffline.etiquetaTipo} guardada sin conexión.'),
+            action: SnackBarAction(
+              label: 'Compartir PDF',
+              onPressed: () => PdfComprobanteOffline.compartirPedido(pedOffline),
+            ),
+          ),
+        );
+      }
+      Navigator.of(context).pop(msg);
     } on ApiError catch (e) {
       // Reintentar no lo duplica: va con la misma clave de envío (`PosEstado.claveEnvio`).
       if (mounted) setState(() => _errores = [e.sinRed ? 'Sin conexión: no se envió. Inténtalo otra vez.' : e.mensaje]);

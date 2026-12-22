@@ -322,7 +322,7 @@ void main() {
             fechaVisita: _campoMultipart(cuerpo, 'fecha_visita'),
             claveOffline: _campoMultipart(cuerpo, 'clave_offline'),
             obs0: _campoMultipart(cuerpo, 'obs_factura[0]'),
-            fotos: RegExp('filename="visita\\.jpg"').allMatches(cuerpo).length,
+            fotos: RegExp('filename="visita\\.(?:jpg|png)"').allMatches(cuerpo).length,
             horaLlegada: _campoMultipart(cuerpo, 'hora_llegada'),
           ));
           return respuestaJson({'success': 1, 'msg': 'Visita registrada', 'visita_id': 912, 'ficha_chat': 50});

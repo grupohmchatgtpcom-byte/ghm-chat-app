@@ -11,6 +11,7 @@ import '../ui/filtros_vehiculo.dart';
 import 'almacen_local.dart';
 import 'api.dart';
 import 'catalogo_offline.dart';
+import 'clientes_nuevos_offline.dart';
 import 'visitas_offline.dart';
 
 /// Un pedido, cotización o solicitud de material (`pop` / `comodato`) guardado en el teléfono sin conexión
@@ -33,6 +34,7 @@ class PedidoPendiente {
     required this.creadoEn,
     required this.timestampMs,
     required this.payload,
+    this.lineasResumen = const [],
     this.intentos = 0,
     this.ultimoError,
   });
@@ -54,6 +56,7 @@ class PedidoPendiente {
         creadoEn: aTexto(j['creado_en']),
         timestampMs: aInt(j['timestamp_ms']),
         payload: Map<String, dynamic>.from(aMapa(j['payload'])),
+        lineasResumen: aListaDeMapas(j['lineas_resumen']),
         intentos: aInt(j['intentos']),
         ultimoError: aTexto(j['ultimo_error']).isEmpty ? null : aTexto(j['ultimo_error']),
       );
@@ -74,6 +77,7 @@ class PedidoPendiente {
   final String creadoEn;
   final int timestampMs;
   final Map<String, dynamic> payload;
+  final List<Map<String, dynamic>> lineasResumen;
   int intentos;
   String? ultimoError;
 
@@ -110,6 +114,7 @@ class PedidoPendiente {
         'creado_en': creadoEn,
         'timestamp_ms': timestampMs,
         'payload': payload,
+        if (lineasResumen.isNotEmpty) 'lineas_resumen': lineasResumen,
         'intentos': intentos,
         if (ultimoError != null) 'ultimo_error': ultimoError,
       };
@@ -121,7 +126,9 @@ class PedidoPendiente {
 /// `dart:io` cuando está vacía, directorio temporal inyectable en pruebas, escritura atómica y
 /// sincronización idempotente mediante `clave_envio` (`EnvioUnico` en `PosAppController::guardar`).
 class ColaPedidosOffline {
-  ColaPedidosOffline._();
+  ColaPedidosOffline._() {
+    CatalogoOffline.proveedorStockReservado = obtenerStockReservado;
+  }
 
   static final ColaPedidosOffline instancia = ColaPedidosOffline._();
 
@@ -148,6 +155,7 @@ class ColaPedidosOffline {
     instancia._syncEnCurso = null;
     instancia.puedeHaberPendientes = false;
     instancia.cambios.value = 0;
+    CatalogoOffline.proveedorStockReservado = instancia.obtenerStockReservado;
     PosOffline._inicioCacheMem.clear();
     PosOffline._clientesCacheMem.clear();
     PosOffline._dirResuelto = null;
@@ -194,8 +202,90 @@ class ColaPedidosOffline {
   }
 
   List<PedidoPendiente> pendientesDeCliente(int usuarioId, int clienteId) {
-    if (usuarioId <= 0 || clienteId <= 0) return const [];
+    if (usuarioId <= 0 || clienteId == 0) return const [];
     return [for (final p in pendientesDe(usuarioId)) if (p.clienteId == clienteId) p];
+  }
+
+  /// Calcula en 0 ms cuántas unidades de cada `variation_id` están reservadas en pedidos/solicitudes en cola
+  /// (excluyendo cotizaciones, que no apartan inventario) para [usuarioId] y [ubicacionId].
+  Map<int, double> stockReservadoEnCola(int usuarioId, int ubicacionId) {
+    if (usuarioId <= 0 || ubicacionId <= 0) return const {};
+    final lista = _porUsuario[usuarioId];
+    if (lista == null || lista.isEmpty) return const {};
+    final reservado = <int, double>{};
+    for (final p in lista) {
+      if (p.tipo == 'cotizacion') continue;
+      if (p.ubicacionId != ubicacionId) continue;
+      for (final lin in aListaDeMapas(p.payload['lineas'])) {
+        final vid = aInt(lin['variation_id']);
+        final cant = aNum(lin['cantidad']);
+        if (vid > 0 && cant > 0) {
+          reservado[vid] = (reservado[vid] ?? 0.0) + cant;
+        }
+      }
+    }
+    return reservado;
+  }
+
+  /// Asegura haber cargado la cola de disco cuando hay pendientes antes de devolver las reservas de [ubicacionId].
+  Future<Map<int, double>> obtenerStockReservado(
+    int usuarioId,
+    int ubicacionId, {
+    AlmacenLocal? local,
+  }) async {
+    if (usuarioId <= 0 || ubicacionId <= 0) return const {};
+    if (!_cargados.contains(usuarioId) && (puedeHaberPendientes || carpetaDePrueba != null)) {
+      await cargar(usuarioId, local: local);
+    }
+    return stockReservadoEnCola(usuarioId, ubicacionId);
+  }
+
+  /// Reescribe el `clienteId` y `payload['contact_id']` de pedidos en cola cuando un cliente nuevo creado offline
+  /// recibe su `id` definitivo del servidor.
+  Future<void> reemplazarClienteTemporal(
+    int usuarioId,
+    int idTemporal,
+    int idReal, {
+    String? nombreReal,
+    AlmacenLocal? local,
+  }) async {
+    if (usuarioId <= 0 || idTemporal >= 0 || idReal <= 0) return;
+    await cargar(usuarioId, local: local);
+    final actual = _porUsuario[usuarioId];
+    if (actual == null || actual.isEmpty) return;
+    final dir = await _baseDir();
+    var cambio = false;
+    for (var i = 0; i < actual.length; i++) {
+      final p = actual[i];
+      if (p.clienteId == idTemporal || aInt(p.payload['contact_id']) == idTemporal) {
+        final nuevoPayload = Map<String, dynamic>.from(p.payload)..['contact_id'] = idReal;
+        final actualizado = PedidoPendiente(
+          claveEnvio: p.claveEnvio,
+          usuarioId: p.usuarioId,
+          tipo: p.tipo,
+          ubicacionId: p.ubicacionId,
+          ubicacionNombre: p.ubicacionNombre,
+          clienteId: idReal,
+          clienteNombre: (nombreReal != null && nombreReal.trim().isNotEmpty) ? nombreReal.trim() : p.clienteNombre,
+          conv: p.conv,
+          unidades: p.unidades,
+          totalEstimado: p.totalEstimado,
+          costoEstimado: p.costoEstimado,
+          condicion: p.condicion,
+          moneda: p.moneda,
+          creadoEn: p.creadoEn,
+          timestampMs: p.timestampMs,
+          payload: nuevoPayload,
+          lineasResumen: p.lineasResumen,
+          intentos: p.intentos,
+          ultimoError: null,
+        );
+        actual[i] = actualizado;
+        if (dir != null) await _escribirItem(dir, actualizado);
+        cambio = true;
+      }
+    }
+    if (cambio) cambios.value++;
   }
 
   Future<List<PedidoPendiente>> cargar(int usuarioId, {AlmacenLocal? local}) async {
@@ -276,12 +366,23 @@ class ColaPedidosOffline {
 
   Future<int> _sincronizarInterno(Api api, int usuarioId, {AlmacenLocal? local}) async {
     await cargar(usuarioId, local: local);
+    if (pendientesDe(usuarioId).any((p) => p.clienteId < 0 || aInt(p.payload['contact_id']) < 0)) {
+      try {
+        await ColaClientesNuevosOffline.instancia.sincronizar(api, usuarioId, local: local);
+      } catch (_) {}
+    }
     final copia = List<PedidoPendiente>.of(pendientesDe(usuarioId));
     if (copia.isEmpty) return 0;
 
     var enviados = 0;
     final dir = await _baseDir();
     for (final p in copia) {
+      if (p.clienteId < 0 || aInt(p.payload['contact_id']) < 0) {
+        p.ultimoError = 'Esperando a que se registre el cliente nuevo en el servidor.';
+        if (dir != null) await _escribirItem(dir, p);
+        cambios.value++;
+        continue;
+      }
       try {
         exigirExito(await api.postJson('/pos/guardar', p.payload));
         await eliminar(usuarioId, p.claveEnvio, local: local);
@@ -419,7 +520,7 @@ class PosOffline {
       final porId = <int, Map<String, dynamic>>{for (final c in prev) aInt(c['id']): c};
       for (final c in lista) {
         final id = aInt(c['id']);
-        if (id > 0) porId[id] = Map<String, dynamic>.from(c);
+        if (id != 0) porId[id] = Map<String, dynamic>.from(c);
       }
       final merged = porId.values.toList();
       _clientesCacheMem[k] = merged;
@@ -472,7 +573,7 @@ class PosOffline {
       if (!e.key.startsWith(prefijo)) continue;
       for (final c in e.value) {
         final id = aInt(c['id']);
-        if (id > 0) porId.putIfAbsent(id, () => Map<String, dynamic>.from(c));
+        if (id != 0) porId.putIfAbsent(id, () => Map<String, dynamic>.from(c));
       }
     }
     if (_discoListo && ColaPedidosOffline.carpetaDePrueba == null) {
@@ -488,7 +589,7 @@ class PosOffline {
               if (d is Map<String, dynamic>) {
                 for (final c in aListaDeMapas(d['clientes'])) {
                   final id = aInt(c['id']);
-                  if (id > 0) porId.putIfAbsent(id, () => Map<String, dynamic>.from(c));
+                  if (id != 0) porId.putIfAbsent(id, () => Map<String, dynamic>.from(c));
                 }
               }
             } catch (_) {}
@@ -497,6 +598,43 @@ class PosOffline {
       } catch (_) {}
     }
     return porId.values.toList();
+  }
+
+  /// Actualiza en la caché de clientes del POS un `idTemporal < 0` por su `idReal > 0` tras crearse en el servidor.
+  static Future<void> reemplazarClienteTemporalEnCache(
+    int usuarioId,
+    int idTemporal,
+    int idReal, {
+    Map<String, dynamic>? datosReales,
+  }) async {
+    if (usuarioId <= 0 || idTemporal >= 0 || idReal <= 0) return;
+    final prefijo = '${usuarioId}_';
+    final dir = _discoListo ? await _cacheDir() : null;
+    for (final entry in _clientesCacheMem.entries.toList()) {
+      if (!entry.key.startsWith(prefijo)) continue;
+      var toco = false;
+      final nueva = <Map<String, dynamic>>[];
+      for (final c in entry.value) {
+        if (aInt(c['id']) == idTemporal) {
+          toco = true;
+          nueva.add(normalizarClienteParaPos({
+            ...c,
+            ...?datosReales,
+            'id': idReal,
+          })..remove('_provisional_offline'));
+        } else {
+          nueva.add(c);
+        }
+      }
+      if (toco) {
+        _clientesCacheMem[entry.key] = nueva;
+        if (dir != null) {
+          try {
+            await File('${dir.path}/clientes_${entry.key}.json').writeAsString(jsonEncode({'clientes': nueva}), flush: true);
+          } catch (_) {}
+        }
+      }
+    }
   }
 
   static String _nombreEtiqueta(Map<String, dynamic> ubicPrincipal, String clave, {required bool esMayor, required String fallback}) {
@@ -680,6 +818,7 @@ class PosOffline {
 
         final esCombo = tipoProd == 'combo' || aBool(p['combo']);
         final stock = p['stock'] == null ? null : aNum(p['stock']);
+        final resvCola = aNum(p['reservado_cola']);
         final costoInterno = aNumONulo(pdMap['pd1']) ?? aNumONulo(p['price_detal']) ?? aNumONulo(p['costo']);
 
         lista.add(
@@ -700,6 +839,7 @@ class PosOffline {
             'combo': esCombo,
             if (esCombo) 'precio_combo': aNumONulo(p['price_detal']) ?? aNumONulo(p['precio_combo']),
             'agotado': false,
+            'solo_cotizar': aBool(p['solo_cotizar']) || (resvCola > 0 && !esCombo && stock != null && stock <= 0),
             if (esMaterial && costoInterno != null) 'costo': costoInterno,
           }),
         );
@@ -735,7 +875,7 @@ class PosOffline {
     final dir = aTexto(c['address_line_1']).trim().isNotEmpty ? aTexto(c['address_line_1']).trim() : aTexto(c['direccion']).trim();
     return {
       ...c,
-      if (id > 0) 'id': id,
+      if (id != 0) 'id': id,
       if (text.isNotEmpty) 'text': text,
       if (nombre.isNotEmpty) 'customer_name': nombre,
       if (doc.isNotEmpty) 'tax_number': doc,
@@ -762,7 +902,7 @@ class PosOffline {
       final out = <Map<String, dynamic>>[];
       for (final c in aListaDeMapas(r['clientes'])) {
         final id = aInt(c['id']);
-        if (id <= 0) continue;
+        if (id == 0) continue;
         final norm = normalizarClienteParaPos(c);
         norm['balance'] = c['balance'] ?? aNum(c['vencido_monto']);
         out.add(norm);

@@ -5,8 +5,8 @@ import 'package:provider/provider.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/gestor_colas_offline.dart';
 import '../api/pos_offline.dart';
-import '../api/predespacho_offline.dart';
 import '../api/sincronizador_offline.dart';
 import '../config.dart';
 import '../estado/app_estado.dart';
@@ -2463,24 +2463,211 @@ class _BotonOfflineMiPanel extends StatelessWidget {
     SincronizadorOffline.instancia.cargarPreferencia(app.local, usuarioId: uid);
     showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       showDragHandle: true,
       backgroundColor: pal.tarjeta,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
-      builder: (hoja) => ListenableBuilder(
-        listenable: Listenable.merge([
-          SincronizadorOffline.instancia,
-          ColaPedidosOffline.instancia.cambios,
-          ColaPredespachoOffline.instancia.cambios,
-        ]),
-        builder: (hoja, _) {
-          final sync = SincronizadorOffline.instancia;
-          final hora = _horaLegible(sync.ultimaSincronizacionIso);
-          final resumen = sync.ultimoResumen ?? '';
-          final pedCola = ColaPedidosOffline.instancia.pendientesDe(uid).length;
-          final preCola = ColaPredespachoOffline.instancia.pendientesDe(uid).length;
-          return SafeArea(
+      builder: (hoja) => _HojaCentroOfflineMiPanel(
+        app: app,
+        chats: chats,
+        uid: uid,
+        horaLegible: _horaLegible,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = context.select<AppEstado, int>((a) => a.arranque?.usuarioId ?? 0);
+    final chats = _chatsOpcionales(context);
+    return ListenableBuilder(
+      listenable: Listenable.merge([
+        SincronizadorOffline.instancia,
+        GestorColasOffline.instancia.cambios,
+        if (chats != null) chats,
+      ]),
+      builder: (context, _) {
+        final sync = SincronizadorOffline.instancia;
+        final colas = GestorColasOffline.instancia.resumenMemoria(uid, chats: chats);
+        final iconoBase = sync.descargando
+            ? SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(
+                  value: sync.progreso,
+                  strokeWidth: 2.3,
+                  color: const Color(0xFF16A34A),
+                ),
+              )
+            : Icon(
+                colas.hayErrores
+                    ? Icons.cloud_off_rounded
+                    : (colas.hayPendientes
+                        ? Icons.cloud_upload_outlined
+                        : (sync.ultimaSincronizacionIso != null ? Icons.cloud_done_outlined : Icons.cloud_download_outlined)),
+                color: colas.hayErrores
+                    ? const Color(0xFFDC2626)
+                    : (colas.hayPendientes ? const Color(0xFFD97706) : pal.tinta),
+              );
+
+        return IconButton(
+          key: const ValueKey('mipanel_icono_offline'),
+          tooltip: colas.hayPendientes ? 'Envíos pendientes (${colas.total})' : 'Material sin conexión',
+          onPressed: () => _abrirHoja(context),
+          icon: !colas.hayPendientes
+              ? iconoBase
+              : Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    iconoBase,
+                    Positioned(
+                      right: -6,
+                      top: -5,
+                      child: Container(
+                        key: const ValueKey('mipanel_badge_colas_offline'),
+                        constraints: const BoxConstraints(minWidth: 17, minHeight: 17),
+                        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: colas.hayErrores ? const Color(0xFFDC2626) : const Color(0xFFD97706),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: pal.barra, width: 1.5),
+                        ),
+                        child: Text(
+                          colas.total > 99 ? '99+' : '${colas.total}',
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: Colors.white,
+                            height: 1.05,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+}
+
+class _HojaCentroOfflineMiPanel extends StatefulWidget {
+  const _HojaCentroOfflineMiPanel({
+    required this.app,
+    required this.chats,
+    required this.uid,
+    required this.horaLegible,
+  });
+
+  final AppEstado app;
+  final ChatsEstado? chats;
+  final int uid;
+  final String Function(String?) horaLegible;
+
+  @override
+  State<_HojaCentroOfflineMiPanel> createState() => _HojaCentroOfflineMiPanelState();
+}
+
+class _HojaCentroOfflineMiPanelState extends State<_HojaCentroOfflineMiPanel> {
+  List<ItemBandejaOffline> _items = const [];
+  bool _cargandoCola = true;
+  bool _subiendoCola = false;
+
+  @override
+  void initState() {
+    super.initState();
+    GestorColasOffline.instancia.cambios.addListener(_recargarCola);
+    _recargarCola();
+  }
+
+  @override
+  void dispose() {
+    GestorColasOffline.instancia.cambios.removeListener(_recargarCola);
+    super.dispose();
+  }
+
+  Future<void> _recargarCola() async {
+    final lista = await GestorColasOffline.instancia.listarTodo(
+      widget.uid,
+      local: widget.app.local,
+      chats: widget.chats,
+    );
+    if (!mounted) return;
+    setState(() {
+      _items = lista;
+      _cargandoCola = false;
+    });
+  }
+
+  Future<void> _subirTodo() async {
+    if (_subiendoCola) return;
+    setState(() => _subiendoCola = true);
+    try {
+      final subidos = await GestorColasOffline.instancia.sincronizarTodo(
+        widget.app.api,
+        widget.uid,
+        local: widget.app.local,
+        chats: widget.chats,
+      );
+      await _recargarCola();
+      if (!mounted) return;
+      avisoCorto(
+        context,
+        subidos > 0
+            ? 'Se subieron $subidos envío(s) pendientes.'
+            : (_items.isEmpty ? 'Todo al día.' : 'No se pudieron subir aún (revisa tu señal o los avisos en rojo).'),
+        mal: subidos == 0 && _items.isNotEmpty,
+      );
+    } finally {
+      if (mounted) setState(() => _subiendoCola = false);
+    }
+  }
+
+  Future<void> _confirmarDescarte(ItemBandejaOffline item) async {
+    final fn = item.descartar;
+    if (fn == null) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('¿Descartar este envío pendiente?'),
+        content: Text(
+          'Se eliminará de la cola local «${item.titulo}» (${item.modulo}). Esta acción no se puede deshacer.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancelar')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xFFB91C1C)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Descartar'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await fn();
+      await _recargarCola();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: SincronizadorOffline.instancia,
+      builder: (context, _) {
+        final sync = SincronizadorOffline.instancia;
+        final hora = widget.horaLegible(sync.ultimaSincronizacionIso);
+        final resumen = sync.ultimoResumen ?? '';
+        final conError = _items.where((x) => x.tieneError).length;
+        final maxAlto = MediaQuery.sizeOf(context).height * 0.82;
+
+        return ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxAlto),
+          child: SafeArea(
             top: false,
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(18, 2, 18, 20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -2503,9 +2690,9 @@ class _BotonOfflineMiPanel extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('Material sin conexión', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
+                            Text('Centro sin conexión', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
                             Text(
-                              'Automático en Wi-Fi: 12:00 p. m. y 1:00 a. m.',
+                              'Copia automática en Wi-Fi: 12:00 p. m. y 1:00 a. m.',
                               style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.gris),
                             ),
                           ],
@@ -2528,33 +2715,106 @@ class _BotonOfflineMiPanel extends StatelessWidget {
                       style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35),
                     ),
                   ),
-                  if (pedCola > 0 || preCola > 0) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                      decoration: BoxDecoration(
-                        color: pal.claro(const Color(0xFFFEF3C7)),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'En cola por subir: ${[
-                                if (pedCola > 0) '$pedCola pedido(s)',
-                                if (preCola > 0) '$preCola predespacho(s)',
-                              ].join(' · ')}',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(const Color(0xFF92400E))),
+                  if (!_cargandoCola && _items.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            conError > 0
+                                ? 'Bandeja de envíos pendientes (${_items.length} · $conError con aviso)'
+                                : 'Bandeja de envíos pendientes (${_items.length})',
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w800,
+                              color: pal.oscuro(conError > 0 ? const Color(0xFFB91C1C) : pal.tinta),
                             ),
                           ),
-                          if (chats != null)
-                            TextButton(
-                              onPressed: () => chats.vaciarCola(),
-                              child: const Text('Subir ya'),
-                            ),
-                        ],
-                      ),
+                        ),
+                        FilledButton.tonalIcon(
+                          key: const ValueKey('btn_bandeja_subir_todo'),
+                          onPressed: _subiendoCola ? null : _subirTodo,
+                          icon: _subiendoCola
+                              ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Icon(Icons.cloud_upload_rounded, size: 17),
+                          label: Text(_subiendoCola ? 'Subiendo…' : 'Subir todo'),
+                        ),
+                      ],
                     ),
+                    const SizedBox(height: 8),
+                    for (final item in _items)
+                      Container(
+                        key: ValueKey('item_cola_${item.idUnico}'),
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                        decoration: BoxDecoration(
+                          color: pal.claro(item.tieneError ? const Color(0xFFFEF2F2) : const Color(0xFFFFFBEB)),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: pal.claro(item.tieneError ? const Color(0xFFFCA5A5) : const Color(0xFFFDE68A)),
+                          ),
+                        ),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Padding(
+                              padding: const EdgeInsets.only(top: 1),
+                              child: Text(item.icono, style: const TextStyle(fontSize: 18)),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    item.modulo.toUpperCase(),
+                                    style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, letterSpacing: 0.3, color: pal.gris),
+                                  ),
+                                  Text(
+                                    item.titulo,
+                                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.tinta),
+                                  ),
+                                  if (item.subtitulo.isNotEmpty)
+                                    Text(
+                                      item.subtitulo,
+                                      style: TextStyle(fontSize: 12, color: pal.gris),
+                                    ),
+                                  if (item.tieneError)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        '⚠️ ${item.error}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: pal.oscuro(const Color(0xFFB91C1C)),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (item.compartirPdf != null)
+                              IconButton(
+                                key: ValueKey('btn_pdf_${item.idUnico}'),
+                                tooltip: 'Compartir comprobante PDF provisional',
+                                onPressed: () async {
+                                  final err = await item.compartirPdf!();
+                                  if (err != null && context.mounted) {
+                                    avisoCorto(context, err, mal: true);
+                                  }
+                                },
+                                icon: Icon(Icons.picture_as_pdf_rounded, size: 20, color: pal.oscuro(const Color(0xFF1D4ED8))),
+                              ),
+                            if (item.descartar != null && item.tieneError)
+                              IconButton(
+                                tooltip: 'Descartar envío rechazado',
+                                onPressed: _subiendoCola ? null : () => _confirmarDescarte(item),
+                                icon: Icon(Icons.delete_outline_rounded, size: 20, color: pal.oscuro(const Color(0xFFB91C1C))),
+                              ),
+                          ],
+                        ),
+                      ),
                   ],
                   const SizedBox(height: 14),
                   if (sync.descargando) ...[
@@ -2576,14 +2836,14 @@ class _BotonOfflineMiPanel extends StatelessWidget {
                   ] else
                     FilledButton.icon(
                       key: const ValueKey('btn_mipanel_descargar_offline'),
-                      onPressed: app.arranque == null
+                      onPressed: widget.app.arranque == null
                           ? null
                           : () {
                               sync.descargarAhora(
-                                api: app.api,
-                                local: app.local,
-                                arranque: app.arranque,
-                                chats: chats,
+                                api: widget.app.api,
+                                local: widget.app.local,
+                                arranque: widget.app.arranque,
+                                chats: widget.chats,
                               );
                             },
                       style: FilledButton.styleFrom(
@@ -2598,36 +2858,7 @@ class _BotonOfflineMiPanel extends StatelessWidget {
                 ],
               ),
             ),
-          );
-        },
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: SincronizadorOffline.instancia,
-      builder: (context, _) {
-        final sync = SincronizadorOffline.instancia;
-        return IconButton(
-          key: const ValueKey('mipanel_icono_offline'),
-          tooltip: 'Material sin conexión',
-          onPressed: () => _abrirHoja(context),
-          icon: sync.descargando
-              ? SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    value: sync.progreso,
-                    strokeWidth: 2.3,
-                    color: const Color(0xFF16A34A),
-                  ),
-                )
-              : Icon(
-                  sync.ultimaSincronizacionIso != null ? Icons.cloud_done_outlined : Icons.cloud_download_outlined,
-                  color: pal.tinta,
-                ),
+          ),
         );
       },
     );

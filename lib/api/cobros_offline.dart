@@ -8,6 +8,7 @@ import '../modelos/util.dart';
 import '../ui/texto_con_formato.dart' show normalNombre;
 import 'almacen_local.dart';
 import 'api.dart';
+import 'compresor_fotos_offline.dart';
 import 'visitas_offline.dart';
 
 /// Cobro registrado sin conexión que espera ser enviado a `/ajax/cobro` (`accion=guardar`).
@@ -328,9 +329,38 @@ class CobrosOffline {
     final p = await _leerPaquete(uid);
     final ini = aMapa(p?['inicio']);
     final base = aListaDeMapas(ini['recientes']);
+    final mapaCli = aMapa(p?['clientes']);
+    final abonosCola = await ColaCobrosOffline.instancia.abonosEnCola(uid);
     final aguja = normalNombre(q.trim());
     final vistos = <int>{};
     final res = <Map<String, dynamic>>[];
+
+    double abonoDeCliente(int id, Map<String, dynamic>? detalleGuardado) {
+      var abono = abonosCola.porCliente[id] ?? 0.0;
+      if (abono <= 0.004 && detalleGuardado != null && abonosCola.porFactura.isNotEmpty) {
+        for (final f in aListaDeMapas(detalleGuardado['facturas'])) {
+          final numF = aTexto(f['numero']).trim();
+          if (numF.isNotEmpty) abono += abonosCola.porFactura[numF] ?? 0.0;
+        }
+      }
+      return abono;
+    }
+
+    Map<String, dynamic> aplicarAbonoFila(Map<String, dynamic> c, {Map<String, dynamic>? detalleGuardado}) {
+      final id = aInt(c['id']);
+      final abono = abonoDeCliente(id, detalleGuardado ?? aMapa(mapaCli['$id']));
+      if (abono <= 0.004) return c;
+      final deudaOrig = aNum(c['deuda']);
+      final aplicado = abono > deudaOrig ? deudaOrig : abono;
+      final nuevaDeuda = ((deudaOrig - aplicado) * 100).roundToDouble() / 100;
+      final nuevaRev = ((aNum(c['en_revision']) + abono) * 100).roundToDouble() / 100;
+      return {
+        ...c,
+        'deuda': nuevaDeuda < 0 ? 0.0 : nuevaDeuda,
+        'en_revision': nuevaRev,
+        'en_cola_offline': (abono * 100).roundToDouble() / 100,
+      };
+    }
 
     bool coincide(Map<String, dynamic> c) {
       if (aguja.isEmpty) return true;
@@ -342,17 +372,16 @@ class CobrosOffline {
       final id = aInt(c['id']);
       if (id <= 0 || !coincide(c)) continue;
       vistos.add(id);
-      res.add(c);
+      res.add(aplicarAbonoFila(c));
       if (res.length >= 40) return res;
     }
 
     // También incluye clientes sueltos guardados en el paquete de cobros aunque no estuvieran en `recientes`.
-    final mapaCli = aMapa(p?['clientes']);
     for (final entrada in mapaCli.entries) {
       final id = int.tryParse(entrada.key) ?? 0;
       if (id <= 0 || vistos.contains(id)) continue;
       final d = aMapa(entrada.value);
-      final fila = <String, dynamic>{
+      final fila = aplicarAbonoFila(<String, dynamic>{
         'id': id,
         'nombre': aTexto(d['nombre']),
         'empresa': aTexto(d['empresa']).isNotEmpty ? aTexto(d['empresa']) : aTexto(d['nombre']),
@@ -362,7 +391,7 @@ class CobrosOffline {
         'en_revision': aNum(d['en_revision']),
         'vendedor': aTexto(d['vendedor']),
         'reciente': false,
-      };
+      }, detalleGuardado: d);
       if (!coincide(fila)) continue;
       vistos.add(id);
       res.add(fila);
@@ -403,6 +432,47 @@ class CobrosOffline {
     return res;
   }
 
+  static ({List<Map<String, dynamic>> facturas, double descontado}) _descontarFacturasConCola(
+    List<Map<String, dynamic>> crudas,
+    Map<String, double> restantesPorFactura,
+  ) {
+    if (restantesPorFactura.isEmpty || crudas.isEmpty) {
+      return (facturas: crudas, descontado: 0.0);
+    }
+    final salida = <Map<String, dynamic>>[];
+    var descontadoTotal = 0.0;
+    for (final f in crudas) {
+      final numF = aTexto(f['numero']).trim();
+      final enCola = numF.isEmpty ? 0.0 : (restantesPorFactura[numF] ?? 0.0);
+      if (enCola <= 0.004) {
+        salida.add(f);
+        continue;
+      }
+      final dispOrig = aNum(f['disponible']);
+      final aplicado = enCola > dispOrig ? dispOrig : enCola;
+      final restante = enCola - aplicado;
+      if (restante <= 0.004) {
+        restantesPorFactura.remove(numF);
+      } else {
+        restantesPorFactura[numF] = restante;
+      }
+      descontadoTotal += aplicado;
+      final nuevoDisp = ((dispOrig - aplicado) * 100).roundToDouble() / 100;
+      if (nuevoDisp <= 0.009) {
+        // Cubierta al 100 % por un cobro ya en cola en este teléfono: no se ofrece de nuevo para evitar doble cobro.
+        continue;
+      }
+      final nuevoPagado = ((aNum(f['pagado']) + aplicado) * 100).roundToDouble() / 100;
+      salida.add({
+        ...f,
+        'disponible': nuevoDisp,
+        'pagado': nuevoPagado,
+        'abono_cola_offline': (aplicado * 100).roundToDouble() / 100,
+      });
+    }
+    return (facturas: salida, descontado: (descontadoTotal * 100).roundToDouble() / 100);
+  }
+
   /// Construye localmente la respuesta equivalente a `GET /ajax/cobro?accion=cliente` para 1 o varios clientes.
   Future<Map<String, dynamic>?> armarClienteLocal(
     int uid,
@@ -415,13 +485,24 @@ class CobrosOffline {
     final mapaClientes = aMapa(p['clientes']);
     final ini = aMapa(p['inicio']);
     final tasas = await leerTasasDeFecha(uid, fecha) ?? aMapa(ini['tasas']);
+    final abonosCola = await ColaCobrosOffline.instancia.abonosEnCola(uid);
+    final restantesPorFac = Map<String, double>.from(abonosCola.porFactura);
 
     if (elegidos.length == 1) {
       final cid = elegidos.first.id;
       final guardado = aMapa(mapaClientes['$cid']);
       if (guardado.isEmpty) return null;
+      final desc = _descontarFacturasConCola(aListaDeMapas(guardado['facturas']), restantesPorFac);
+      final abonoCli = desc.descontado > 0 ? desc.descontado : (abonosCola.porCliente[cid] ?? 0.0);
+      final deudaOrig = aNum(guardado['deuda']);
+      final deudaNueva = abonoCli > 0 ? ((deudaOrig - abonoCli).clamp(0.0, double.infinity) * 100).roundToDouble() / 100 : deudaOrig;
+      final enRevNueva = ((aNum(guardado['en_revision']) + abonoCli) * 100).roundToDouble() / 100;
       return {
         ...guardado,
+        'facturas': desc.facturas,
+        if (guardado.containsKey('deuda') || abonoCli > 0) 'deuda': deudaNueva,
+        if (guardado.containsKey('en_revision') || abonoCli > 0) 'en_revision': enRevNueva,
+        if (abonoCli > 0) 'en_cola_offline': (abonoCli * 100).roundToDouble() / 100,
         'ok': true,
         '_offline': true,
         if (tasas.isNotEmpty) 'tasas': tasas,
@@ -429,7 +510,7 @@ class CobrosOffline {
     }
 
     // Varios clientes: combina facturas pendientes, marca números repetidos como `ambigua` y anula remanente.
-    final combinadas = <Map<String, dynamic>>[];
+    final combinadasCrudas = <Map<String, dynamic>>[];
     final conteoNum = <String, int>{};
     var enRevTotal = 0.0;
     String? tasaHabPrimero;
@@ -448,9 +529,7 @@ class CobrosOffline {
       enRevTotal += aNum(guardado['en_revision']);
       final nombreCli = cli.nombre.isNotEmpty ? cli.nombre : aTexto(guardado['nombre']);
       for (final f in aListaDeMapas(guardado['facturas'])) {
-        final numF = aTexto(f['numero']);
-        if (numF.isNotEmpty) conteoNum[numF] = (conteoNum[numF] ?? 0) + 1;
-        combinadas.add({
+        combinadasCrudas.add({
           ...f,
           'contact_id': aInt(f['contact_id']) > 0 ? aInt(f['contact_id']) : cli.id,
           'cliente_nombre': aTexto(f['cliente_nombre']).isNotEmpty ? aTexto(f['cliente_nombre']) : nombreCli,
@@ -459,6 +538,14 @@ class CobrosOffline {
     }
     if (!encontroAlguno) return null;
 
+    final descMulti = _descontarFacturasConCola(combinadasCrudas, restantesPorFac);
+    final combinadas = descMulti.facturas;
+    enRevTotal += descMulti.descontado;
+
+    for (final f in combinadas) {
+      final numF = aTexto(f['numero']);
+      if (numF.isNotEmpty) conteoNum[numF] = (conteoNum[numF] ?? 0) + 1;
+    }
     for (final f in combinadas) {
       final numF = aTexto(f['numero']);
       if ((conteoNum[numF] ?? 0) > 1) {
@@ -481,6 +568,7 @@ class CobrosOffline {
       if (tasas.isNotEmpty) 'tasas': tasas,
       'vendedor': vendedorPrimero,
       'en_revision': (enRevTotal * 100).roundToDouble() / 100,
+      if (descMulti.descontado > 0) 'en_cola_offline': descMulti.descontado,
     };
   }
 
@@ -572,6 +660,55 @@ class ColaCobrosOffline {
     return l == null ? const [] : List<CobroPendiente>.unmodifiable(l);
   }
 
+  /// Devuelve los montos abonados en cobros pendientes en cola de [uid], indexados por número de factura y por `contact_id`.
+  /// Si la cola aún no se cargó en RAM y hay bandera activa o carpeta de pruebas, la carga antes.
+  Future<({Map<String, double> porFactura, Map<int, double> porCliente})> abonosEnCola(
+    int uid, {
+    AlmacenLocal? local,
+  }) async {
+    if (uid <= 0) return (porFactura: const <String, double>{}, porCliente: const <int, double>{});
+    if (!_cargados.contains(uid) && (puedeHaberPendientes || carpetaDePrueba != null)) {
+      await cargar(uid, local: local);
+    }
+    final lista = pendientesDe(uid);
+    if (lista.isEmpty) return (porFactura: const <String, double>{}, porCliente: const <int, double>{});
+
+    final porFactura = <String, double>{};
+    final porCliente = <int, double>{};
+
+    for (final cb in lista) {
+      final cidPrincipal = aInt(cb.campos['contact_id']) > 0
+          ? aInt(cb.campos['contact_id'])
+          : (cb.clientes.isNotEmpty ? cb.clientes.first.id : 0);
+      var asignadoFacturas = 0.0;
+      final rawRep = cb.campos['reparto'] ?? '';
+      if (rawRep.trim().isNotEmpty) {
+        try {
+          final dec = jsonDecode(rawRep);
+          if (dec is List) {
+            for (final item in dec) {
+              final m = aMapa(item);
+              final numF = aTexto(m['numero']).trim();
+              final monto = aNum(m['monto']);
+              if (numF.isNotEmpty && monto > 0) {
+                porFactura[numF] = (porFactura[numF] ?? 0.0) + monto;
+                asignadoFacturas += monto;
+                final cidFac = aInt(m['contact_id']) > 0 ? aInt(m['contact_id']) : cidPrincipal;
+                if (cidFac > 0) {
+                  porCliente[cidFac] = (porCliente[cidFac] ?? 0.0) + monto;
+                }
+              }
+            }
+          }
+        } catch (_) {}
+      }
+      if (asignadoFacturas <= 0.004 && cb.totalUsd > 0 && cidPrincipal > 0) {
+        porCliente[cidPrincipal] = (porCliente[cidPrincipal] ?? 0.0) + cb.totalUsd;
+      }
+    }
+    return (porFactura: porFactura, porCliente: porCliente);
+  }
+
   Future<List<CobroPendiente>> cargar(int uid, {AlmacenLocal? local}) async {
     if (uid <= 0) return const [];
     if (_cargados.contains(uid)) return pendientesDe(uid);
@@ -619,7 +756,7 @@ class ColaCobrosOffline {
       final ext = orig.path.toLowerCase().endsWith('.pdf') ? 'pdf' : 'jpg';
       final destino = File('${dirFotos.path}/u_${uid}_${limpia}_$i.$ext');
       try {
-        await orig.copy(destino.path);
+        await copiarFotoOptimizada(orig, destino.path);
         rutas.add(destino.path);
       } catch (_) {
         rutas.add(orig.path);

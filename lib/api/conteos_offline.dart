@@ -9,6 +9,7 @@ import '../ui/texto_con_formato.dart' show normalNombre;
 import 'almacen_local.dart';
 import 'api.dart';
 import 'catalogo_offline.dart';
+import 'compresor_fotos_offline.dart';
 
 /// Soporte sin conexión para «Conteo de inventario»:
 /// 1. Búsqueda de productos con existencia y escaneo por SKU/código sobre `CatalogoOffline`.
@@ -63,7 +64,7 @@ class ConteosOffline {
     final ts = ahora.microsecondsSinceEpoch;
     final destino = File('${dirFotos.path}/u_${usuarioId}_$ts.jpg');
     try {
-      await origen.copy(destino.path);
+      await copiarFotoOptimizada(origen, destino.path);
       return (path: '$prefijoLocal${destino.path}', fecha: fecha);
     } catch (_) {
       return (path: '$prefijoLocal${origen.path}', fecha: fecha);
@@ -418,6 +419,16 @@ class ColaConteosOffline {
               ? aInt(r['inventory_count_id'])
               : (aInt(r['id']) > 0 ? aInt(r['id']) : idActual);
 
+          // Checkpoint en disco del ID creado y limpieza de fotos locales ya subidas, por si se corta la red al finalizar.
+          if (idFinal != null && idFinal > 0 && idActual != idFinal) {
+            borrador['id'] = idFinal;
+            await local.guardar(clave, jsonEncode(borrador));
+          }
+          for (final pf in fotosLocalesSubidas) {
+            await ConteosOffline.borrarFotoLocalSiExiste(pf);
+          }
+          fotosLocalesSubidas.clear();
+
           if (pendienteFin && idFinal != null && idFinal > 0) {
             exigirExito(await api.post('/mi-panel/conteos/$idFinal/accion', {
               'accion': 'finalizar',
@@ -427,9 +438,6 @@ class ColaConteosOffline {
 
           await local.guardar(clave, '');
           await quitarClaveBorrador(local, uid, clave);
-          for (final pf in fotosLocalesSubidas) {
-            await ConteosOffline.borrarFotoLocalSiExiste(pf);
-          }
           sincronizados++;
         } on ApiError catch (e) {
           if (e.sinRed) break;

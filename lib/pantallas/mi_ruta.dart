@@ -4,12 +4,17 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/avisos_push.dart';
 import '../api/bandeja_avisos.dart';
+import '../api/hora_servidor.dart';
 import '../api/rastreo_ruta.dart';
+import '../api/rutas_entrega_offline.dart';
 import '../api/voz.dart';
+import '../estado/app_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
@@ -200,6 +205,22 @@ class BorradorDeParada {
 /// Una línea de texto de un error de la API, con la señal como lo más probable en la calle.
 String _textoDelError(ApiError e) => e.sinRed ? '${e.avisoCorto}: lo que tienes aquí no se perdió. Prueba otra vez.' : e.mensaje;
 
+int _uidDeContextoRuta(BuildContext context) {
+  try {
+    final uid = Provider.of<AppEstado?>(context, listen: false)?.arranque?.usuarioId ?? 0;
+    if (uid > 0) return uid;
+  } catch (_) {}
+  return ColaEntregasRutaOffline.enModoPrueba ? 1 : 0;
+}
+
+AlmacenLocal? _localDeContextoRuta(BuildContext context) {
+  try {
+    return Provider.of<AppEstado?>(context, listen: false)?.local;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// La ruta de quien la lleva (`App\Entregas\Recorrido`), como `chat/partials/pf_ruta_js.blade.php`: una cosa a la vez y el
 /// botón abajo. La ruta llega de una vez con todo lo que hace falta, porque en la calle la señal es mala.
 class MiRutaPantalla extends StatefulWidget {
@@ -232,9 +253,18 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
 
   /// Ya se está cerrando porque la ruta pasó a otro: un segundo aviso no la cierra dos veces.
   bool _cerrando = false;
+  bool _esCacheOffline = false;
+  bool _subiendoColaRuta = false;
 
   String get _estado => txt(_r ?? const {}, 'estado');
-  List<Map<String, dynamic>> get _lista => aListaDeMapas(_r?['lista']);
+  List<Map<String, dynamic>> get _lista => aListaDeMapas(_rutaEfectiva?['lista']);
+  Map<String, dynamic>? get _rutaEfectiva {
+    final r = _r;
+    if (r == null) return null;
+    final uid = _uidDeContextoRuta(context);
+    if (uid <= 0) return r;
+    return ColaEntregasRutaOffline.instancia.aplicarSobreRuta(uid, r);
+  }
   Map<String, dynamic> get _salida => aMapa(_r?['salida']);
   String get _nombreSalida => txt(_salida, 'nombre').isEmpty ? 'el almacén' : txt(_salida, 'nombre');
 
@@ -246,6 +276,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     RastreoDeRuta.instancia.posicion.addListener(_alMoverseElCarro);
+    ColaEntregasRutaOffline.instancia.cambios.addListener(_alCambiarColaRuta);
     // Le cambiaron el chofer a esta ruta con la app delante (`ruta_retirada`): a quien la llevaba ya no le sirve.
     _retiradas = AvisosPush.instancia.rutasRetiradas.listen((r) {
       if (r.ruta == widget.rutaId && _mia) _yaNoEsMia(r.texto, mal: false);
@@ -255,11 +286,16 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     _reloj = Timer.periodic(const Duration(minutes: 1), (_) => _alDia());
   }
 
+  void _alCambiarColaRuta() {
+    if (mounted && _r != null) setState(() {});
+  }
+
   @override
   void dispose() {
     _retiradas?.cancel();
     _reloj?.cancel();
     _vigia?.cancel();
+    ColaEntregasRutaOffline.instancia.cambios.removeListener(_alCambiarColaRuta);
     RastreoDeRuta.instancia.posicion.removeListener(_alMoverseElCarro);
     WidgetsBinding.instance.removeObserver(this);
     _hoja.dispose();
@@ -354,26 +390,81 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
   }
 
   Future<void> _cargar({bool quieto = false}) async {
+    final uid = _uidDeContextoRuta(context);
+    final local = _localDeContextoRuta(context);
+    if (uid > 0) {
+      await ColaEntregasRutaOffline.instancia.cargar(uid, local: local);
+    }
+    if (_r == null) {
+      final enCache = await widget.api.leerCache('/mi-panel/rutas/${widget.rutaId}');
+      if (mounted && enCache != null && enCache['ruta'] is Map) {
+        setState(() {
+          _r = aMapa(enCache['ruta']);
+          _esCacheOffline = true;
+          _error = null;
+        });
+      }
+    }
     try {
       final r = exigirExito(await widget.api.get('/mi-panel/rutas/${widget.rutaId}'));
       if (!mounted) return;
+      final esOff = r['_offline'] == true;
       setState(() {
         _r = aMapa(r['ruta']);
+        _esCacheOffline = esOff;
         _error = null;
       });
       _seguirCarro();
+      if (!esOff && uid > 0 && ColaEntregasRutaOffline.instancia.pendientesDeRuta(uid, widget.rutaId).isNotEmpty) {
+        unawaited(_subirColaRuta(silencioso: true));
+      }
     } on ApiError catch (e) {
       // La llevaba quien mira y ya no la ve: se la pasaron a otro (un 403), o ya no existe (un 404).
       if (mounted && _mia && !e.sinRed && (e.status == 403 || e.status == 404)) {
         _yaNoEsMia(e.mensaje);
         return;
       }
+      if (e.sinRed && _r == null) {
+        final respaldo = await widget.api.leerCache('/mi-panel/rutas/${widget.rutaId}');
+        if (mounted && respaldo != null && respaldo['ruta'] is Map) {
+          setState(() {
+            _r = aMapa(respaldo['ruta']);
+            _esCacheOffline = true;
+            _error = null;
+          });
+          return;
+        }
+      }
       if (!mounted || quieto) return;
       if (_r == null) {
         setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
-      } else {
+      } else if (!e.sinRed) {
         avisoCorto(context, _textoDelError(e), mal: true);
+      } else {
+        setState(() => _esCacheOffline = true);
       }
+    }
+  }
+
+  Future<void> _subirColaRuta({bool silencioso = false}) async {
+    final uid = _uidDeContextoRuta(context);
+    if (uid <= 0 || _subiendoColaRuta) return;
+    setState(() => _subiendoColaRuta = true);
+    try {
+      final subidos = await ColaEntregasRutaOffline.instancia.sincronizar(
+        widget.api,
+        uid,
+        local: _localDeContextoRuta(context),
+      );
+      if (!mounted) return;
+      if (subidos > 0) {
+        if (!silencioso) avisoCorto(context, 'Se subieron $subidos entrega(s) pendientes.');
+        await _cargar(quieto: true);
+      } else if (!silencioso) {
+        avisoCorto(context, 'Aún no hay señal estable: se subirán solas al reconectar.', mal: true);
+      }
+    } finally {
+      if (mounted) setState(() => _subiendoColaRuta = false);
     }
   }
 
@@ -410,7 +501,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
             )
           : ParadaPantalla(
               api: widget.api,
-              ruta: _r!,
+              ruta: _rutaEfectiva ?? _r!,
               parada: p,
               turno: turnoDeParada(_lista, p),
               total: _lista.length,
@@ -456,7 +547,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
 
   @override
   Widget build(BuildContext context) {
-    final r = _r;
+    final r = _rutaEfectiva;
     final enAlmacen = _estado == 'aceptada' && _mia;
     final enCargada = _estado == 'cargada';
     final conMapa = r != null && !enAlmacen && !enCargada && rutaConMapa(r);
@@ -608,8 +699,57 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
     final hechas = _lista.where((p) => !paradaPendiente(p)).length;
     final total = _lista.length;
     final lleva = _lleva();
+    final uid = _uidDeContextoRuta(context);
+    final pendRuta = uid > 0 ? ColaEntregasRutaOffline.instancia.pendientesDeRuta(uid, widget.rutaId) : const <EntregaRutaPendiente>[];
+    final errCola = pendRuta.map((x) => x.ultimoError).whereType<String>().where((s) => s.isNotEmpty).firstOrNull;
     return [
       if (lleva != null) lleva,
+      if (_esCacheOffline || pendRuta.isNotEmpty)
+        Container(
+          key: const ValueKey('mr_banner_cola_offline'),
+          margin: const EdgeInsets.only(bottom: 10),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: pal.claro(errCola != null ? const Color(0xFFFEE2E2) : const Color(0xFFFEF3C7)),
+            borderRadius: BorderRadius.circular(13),
+            border: Border.all(color: pal.claro(errCola != null ? const Color(0xFFFCA5A5) : const Color(0xFFFCD34D))),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                pendRuta.isNotEmpty ? Icons.cloud_upload_outlined : Icons.wifi_off_rounded,
+                size: 20,
+                color: pal.oscuro(errCola != null ? _rojo : _ambar),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      pendRuta.isEmpty
+                          ? 'Modo sin conexión · puedes entregar y tomar fotos con normalidad'
+                          : (pendRuta.length == 1
+                              ? '1 parada guardada en el teléfono · se subirá al volver señal'
+                              : '${pendRuta.length} paradas guardadas en el teléfono · se subirán al volver señal'),
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: pal.oscuro(errCola != null ? _rojo : const Color(0xFF92400E))),
+                    ),
+                    if (errCola != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: Text(errCola, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 11.5, color: pal.oscuro(_rojo))),
+                      ),
+                  ],
+                ),
+              ),
+              if (pendRuta.isNotEmpty)
+                TextButton(
+                  onPressed: _subiendoColaRuta ? null : () => _subirColaRuta(),
+                  child: Text(_subiendoColaRuta ? 'Subiendo…' : 'Subir ya', style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+            ],
+          ),
+        ),
       _Avance(lista: _lista),
       Padding(
         padding: const EdgeInsets.only(top: 6, bottom: 12),
@@ -1615,6 +1755,37 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
             if (!_hecha && _fotos('cliente_ausente').isNotEmpty)
               BloqueCheckin(titulo: 'Cerrado / No contestó', child: _FotosHechas(urls: _fotos('cliente_ausente'), titulo: 'Cerrado / No contestó')),
           ],
+          if (aBool(p['_cola_offline']) && (p['_fotos_locales'] is List) && (p['_fotos_locales'] as List).isNotEmpty)
+            BloqueCheckin(
+              titulo: '⏳ Fotos guardadas en el teléfono (por subir)',
+              child: SizedBox(
+                height: 86,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  children: [
+                    for (final rutaLocal in (p['_fotos_locales'] as List).map(aTexto).where((s) => s.isNotEmpty))
+                      Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(10),
+                          child: Image.file(
+                            File(rutaLocal),
+                            width: 80,
+                            height: 80,
+                            fit: BoxFit.cover,
+                            errorBuilder: (ctx, err, st) => Container(
+                              width: 80,
+                              height: 80,
+                              color: pal.superficie,
+                              child: Icon(Icons.image_outlined, color: pal.gris),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
     ];
     final pie = _hecha || _navegando ? null : (widget.puedeActuar || ((widget.enAlmacen || widget.enCargada) && widget.mia && _dev) ? _pie() : null);
     final titulo = 'Parada ${widget.turno} de ${widget.total}';
@@ -1676,7 +1847,7 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
             clave: 'mr_llegue',
             texto: '✓ Llegué, entregar',
             color: _verde,
-            alTocar: () => _ir(EntregaParadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador)),
+            alTocar: () => _ir(EntregaParadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador, rutaId: aInt(widget.ruta['id']))),
           ),
           const SizedBox(height: 8),
           Row(
@@ -1685,7 +1856,7 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
                 flex: 3,
                 child: OutlinedButton(
                   key: const ValueKey('mr_posponer'),
-                  onPressed: () => _ir(PosponerParadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador)),
+                  onPressed: () => _ir(PosponerParadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador, rutaId: aInt(widget.ruta['id']))),
                   style: OutlinedButton.styleFrom(
                     backgroundColor: pal.claro(const Color(0xFFFFFBEB)),
                     foregroundColor: pal.oscuro(_ambar),
@@ -1702,7 +1873,7 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
                 flex: 2,
                 child: OutlinedButton(
                   key: const ValueKey('mr_no'),
-                  onPressed: () => _ir(NoEntregadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador)),
+                  onPressed: () => _ir(NoEntregadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador, rutaId: aInt(widget.ruta['id']))),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: pal.oscuro(_rojo),
                     side: const BorderSide(color: Color(0xFFFCA5A5)),
@@ -2208,11 +2379,19 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
 
 /// Entregar: de 1 a 10 fotos, la factura firmada y la observación, por la puerta de siempre del pedido.
 class EntregaParadaPantalla extends StatefulWidget {
-  const EntregaParadaPantalla({super.key, required this.api, required this.parada, required this.borrador, this.maxFotos = 10});
+  const EntregaParadaPantalla({
+    super.key,
+    required this.api,
+    required this.parada,
+    required this.borrador,
+    this.rutaId = 0,
+    this.maxFotos = 10,
+  });
 
   final Api api;
   final Map<String, dynamic> parada;
   final BorradorDeParada borrador;
+  final int rutaId;
   final int maxFotos;
 
   @override
@@ -2246,6 +2425,8 @@ class _EntregaParadaPantallaState extends State<EntregaParadaPantalla> {
       );
       return;
     }
+    final uid = _uidDeContextoRuta(context);
+    final localCtx = _localDeContextoRuta(context);
     setState(() => _ocupado = true);
     try {
       final r = exigirExito(await widget.api.enviarConArchivos(
@@ -2263,6 +2444,50 @@ class _EntregaParadaPantallaState extends State<EntregaParadaPantalla> {
       avisoCorto(context, txt(r, 'msg').isEmpty ? 'Entregado.' : txt(r, 'msg'));
       Navigator.of(context).pop(true);
     } on ApiError catch (e) {
+      if (e.sinRed) {
+        if (uid > 0) {
+          final paradaId = aInt(widget.parada['id']);
+          final copiadasFirmada = await ColaEntregasRutaOffline.instancia.copiarFotos(
+            uid,
+            paradaId: paradaId,
+            prefijo: 'firmada',
+            archivos: [_b.firmada.first],
+          );
+          final copiadasEntrega = await ColaEntregasRutaOffline.instancia.copiarFotos(
+            uid,
+            paradaId: paradaId,
+            prefijo: 'entrega',
+            archivos: _b.fotos,
+          );
+          final pos = RastreoDeRuta.instancia.posicion.value;
+          final ahora = HoraServidor.ahora();
+          await ColaEntregasRutaOffline.instancia.encolar(
+            EntregaRutaPendiente(
+              usuarioId: uid,
+              rutaId: widget.rutaId > 0 ? widget.rutaId : aInt(widget.parada['ruta_id']),
+              paradaId: paradaId,
+              pedidoId: aInt(widget.parada['pedido']),
+              esTraslado: paradaDeTraslado(widget.parada),
+              cliente: txt(widget.parada, 'cliente'),
+              documento: numeroDeParada(widget.parada),
+              accion: 'entregar',
+              notas: _nota.text.trim(),
+              fotoFirmada: copiadasFirmada.isEmpty ? _b.firmada.first.path : copiadasFirmada.first,
+              fotos: copiadasEntrega,
+              lat: pos?['lat'] == null ? null : aNum(pos!['lat']),
+              lng: pos?['lng'] == null ? null : aNum(pos!['lng']),
+              horaHecho: horaDeLlegada(ahora),
+              creadoEnIso: ahora.toIso8601String(),
+              timestampMs: ahora.millisecondsSinceEpoch,
+            ),
+            local: localCtx,
+          );
+          if (!mounted) return;
+          avisoCorto(context, '📥 Sin señal: entrega y fotos guardadas en el teléfono. Se subirán solas al reconectar.');
+          Navigator.of(context).pop(true);
+          return;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _ocupado = false;
@@ -2326,11 +2551,19 @@ const motivosPosponer = <(String, String, String)>[
 /// Lugar cerrado o cliente no contesta: envía soporte fotográfico directo al grupo del vendedor y queda cargado con el
 /// chofer para una próxima salida, sin volver a Verificación.
 class PosponerParadaPantalla extends StatefulWidget {
-  const PosponerParadaPantalla({super.key, required this.api, required this.parada, required this.borrador, this.maxFotos = 3});
+  const PosponerParadaPantalla({
+    super.key,
+    required this.api,
+    required this.parada,
+    required this.borrador,
+    this.rutaId = 0,
+    this.maxFotos = 3,
+  });
 
   final Api api;
   final Map<String, dynamic> parada;
   final BorradorDeParada borrador;
+  final int rutaId;
   final int maxFotos;
 
   @override
@@ -2369,6 +2602,8 @@ class _PosponerParadaPantallaState extends State<PosponerParadaPantalla> {
       avisoCorto(context, 'Falta la foto de soporte: mínimo 1.', mal: true);
       return;
     }
+    final uid = _uidDeContextoRuta(context);
+    final localCtx = _localDeContextoRuta(context);
     setState(() => _ocupado = true);
     try {
       final r = exigirExito(await widget.api.enviarConArchivos(
@@ -2392,6 +2627,44 @@ class _PosponerParadaPantallaState extends State<PosponerParadaPantalla> {
       );
       Navigator.of(context).pop(true);
     } on ApiError catch (e) {
+      if (e.sinRed) {
+        if (uid > 0) {
+          final paradaId = aInt(widget.parada['id']);
+          final copiadas = await ColaEntregasRutaOffline.instancia.copiarFotos(
+            uid,
+            paradaId: paradaId,
+            prefijo: 'posponer',
+            archivos: _b.fotosPosponer,
+          );
+          final pos = RastreoDeRuta.instancia.posicion.value;
+          final ahora = HoraServidor.ahora();
+          await ColaEntregasRutaOffline.instancia.encolar(
+            EntregaRutaPendiente(
+              usuarioId: uid,
+              rutaId: widget.rutaId > 0 ? widget.rutaId : aInt(widget.parada['ruta_id']),
+              paradaId: paradaId,
+              pedidoId: aInt(widget.parada['pedido']),
+              esTraslado: paradaDeTraslado(widget.parada),
+              cliente: txt(widget.parada, 'cliente'),
+              documento: numeroDeParada(widget.parada),
+              accion: 'posponer',
+              motivoTipo: tipo,
+              notas: _nota.text.trim(),
+              fotos: copiadas,
+              lat: pos?['lat'] == null ? null : aNum(pos!['lat']),
+              lng: pos?['lng'] == null ? null : aNum(pos!['lng']),
+              horaHecho: horaDeLlegada(ahora),
+              creadoEnIso: ahora.toIso8601String(),
+              timestampMs: ahora.millisecondsSinceEpoch,
+            ),
+            local: localCtx,
+          );
+          if (!mounted) return;
+          avisoCorto(context, '📥 Sin señal: soporte guardado en el teléfono. Se enviará al grupo del vendedor al reconectar.');
+          Navigator.of(context).pop(true);
+          return;
+        }
+      }
       if (!mounted) return;
       setState(() {
         _ocupado = false;
@@ -2509,11 +2782,18 @@ class _PosponerParadaPantallaState extends State<PosponerParadaPantalla> {
 
 /// No se pudo entregar: qué pasó y una foto. El pedido vuelve a coordinación para otra ruta.
 class NoEntregadaPantalla extends StatefulWidget {
-  const NoEntregadaPantalla({super.key, required this.api, required this.parada, required this.borrador});
+  const NoEntregadaPantalla({
+    super.key,
+    required this.api,
+    required this.parada,
+    required this.borrador,
+    this.rutaId = 0,
+  });
 
   final Api api;
   final Map<String, dynamic> parada;
   final BorradorDeParada borrador;
+  final int rutaId;
 
   @override
   State<NoEntregadaPantalla> createState() => _NoEntregadaPantallaState();
@@ -2551,6 +2831,8 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
       avisoCorto(context, 'Falta la foto de lo que pasó: es obligatoria.', mal: true);
       return;
     }
+    final uid = _uidDeContextoRuta(context);
+    final localCtx = _localDeContextoRuta(context);
     setState(() => _ocupado = true);
     try {
       exigirExito(await widget.api.enviarConArchivos(
@@ -2562,6 +2844,43 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
       avisoCorto(context, 'Coordinación ya lo sabe.');
       Navigator.of(context).pop(true);
     } on ApiError catch (e) {
+      if (e.sinRed) {
+        if (uid > 0) {
+          final paradaId = aInt(widget.parada['id']);
+          final copiadas = await ColaEntregasRutaOffline.instancia.copiarFotos(
+            uid,
+            paradaId: paradaId,
+            prefijo: 'no_entregada',
+            archivos: [_b.fotoMotivo.first],
+          );
+          final pos = RastreoDeRuta.instancia.posicion.value;
+          final ahora = HoraServidor.ahora();
+          await ColaEntregasRutaOffline.instancia.encolar(
+            EntregaRutaPendiente(
+              usuarioId: uid,
+              rutaId: widget.rutaId > 0 ? widget.rutaId : aInt(widget.parada['ruta_id']),
+              paradaId: paradaId,
+              pedidoId: aInt(widget.parada['pedido']),
+              esTraslado: paradaDeTraslado(widget.parada),
+              cliente: txt(widget.parada, 'cliente'),
+              documento: numeroDeParada(widget.parada),
+              accion: 'no_entregada',
+              motivo: motivo,
+              fotos: copiadas,
+              lat: pos?['lat'] == null ? null : aNum(pos!['lat']),
+              lng: pos?['lng'] == null ? null : aNum(pos!['lng']),
+              horaHecho: horaDeLlegada(ahora),
+              creadoEnIso: ahora.toIso8601String(),
+              timestampMs: ahora.millisecondsSinceEpoch,
+            ),
+            local: localCtx,
+          );
+          if (!mounted) return;
+          avisoCorto(context, '📥 Sin señal: reporte guardado en el teléfono. Se enviará a coordinación al reconectar.');
+          Navigator.of(context).pop(true);
+          return;
+        }
+      }
       if (!mounted) return;
       setState(() => _ocupado = false);
       avisoCorto(context, _textoDelError(e), mal: true);
@@ -2593,7 +2912,12 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
                         final nav = Navigator.of(context);
                         final hecho = await nav.push<bool>(
                           MaterialPageRoute<bool>(
-                            builder: (_) => PosponerParadaPantalla(api: widget.api, parada: widget.parada, borrador: widget.borrador),
+                            builder: (_) => PosponerParadaPantalla(
+                              api: widget.api,
+                              parada: widget.parada,
+                              borrador: widget.borrador,
+                              rutaId: widget.rutaId,
+                            ),
                           ),
                         );
                         if (mounted && (hecho ?? false)) nav.pop(true);

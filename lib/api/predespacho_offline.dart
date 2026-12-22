@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../modelos/util.dart';
 import 'almacen_local.dart';
 import 'api.dart';
+import 'compresor_fotos_offline.dart';
 
 /// Predespacho (de pedido o transferencia) guardado o confirmado sin conexión, con sus líneas marcadas y fotos copiadas
 /// en carpeta privada, listo para sincronizarse automáticamente al volver la señal.
@@ -239,7 +240,7 @@ class ColaPredespachoOffline {
       }
       final destino = File('${dirFotos.path}/u_${uid}_${clave}_${prefijo}_${ts}_$i.jpg');
       try {
-        await origen.copy(destino.path);
+        await copiarFotoOptimizada(origen, destino.path);
         rutas.add(destino.path);
       } catch (_) {
         rutas.add(origen.path);

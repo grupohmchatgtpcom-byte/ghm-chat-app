@@ -224,9 +224,20 @@ class DescargaOfflineService : Service() {
 
         private const val ACCION_ALARMA_HORARIO = "com.grupohmvenezuela.chat_ghm.OFFLINE_HORARIO_AUTO"
         private const val REQ_ALARMA_HORARIO = 4730
+        private const val PREFS_OFFLINE = "ghm_offline_prefs"
+        private const val PREF_DESFASE_MIN = "desfase_min"
 
-        /** Programa en AlarmManager el próximo turno automático (1:00 a. m. o 12:00 p. m.) sin despertar la pantalla. */
-        fun programarProximaAlarma(ctx: Context, activar: Boolean) {
+        /**
+         * Programa en AlarmManager el próximo turno automático (1:00 a. m. o 12:00 p. m.) con desfase escalonado
+         * de 0..12 min por usuario para no concentrar peticiones simultáneas en el servidor.
+         */
+        fun programarProximaAlarma(ctx: Context, activar: Boolean, desfaseMin: Int? = null) {
+            val prefs = ctx.getSharedPreferences(PREFS_OFFLINE, Context.MODE_PRIVATE)
+            if (desfaseMin != null) {
+                prefs.edit().putInt(PREF_DESFASE_MIN, desfaseMin.coerceIn(0, 12)).apply()
+            }
+            val minutoEfectivo = (desfaseMin ?: prefs.getInt(PREF_DESFASE_MIN, 0)).coerceIn(0, 12)
+
             val am = ctx.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val pi = PendingIntent.getBroadcast(
                 ctx,
@@ -241,8 +252,8 @@ class DescargaOfflineService : Service() {
             val candidatos = listOf(1, 12).map { hora ->
                 Calendar.getInstance().apply {
                     set(Calendar.HOUR_OF_DAY, hora)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 5)
+                    set(Calendar.MINUTE, minutoEfectivo)
+                    set(Calendar.SECOND, 5 + (minutoEfectivo * 3))
                     set(Calendar.MILLISECOND, 0)
                     if (!after(ahora)) add(Calendar.DAY_OF_YEAR, 1)
                 }

@@ -8,6 +8,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/pdf_comprobante_offline.dart';
 import '../estado/chats_estado.dart';
 import '../estado/cobro_cashea_estado.dart';
 import '../estado/cobro_estado.dart';
@@ -2200,6 +2201,18 @@ class _Enviado extends StatelessWidget {
               if (!editado) ...[
                 const SizedBox(height: 18),
                 _ListaCob(children: [
+                  if (encolado && e.ultimoCobroOffline != null)
+                    _FilaCob(
+                      icono: Icons.picture_as_pdf_rounded,
+                      titulo: 'Compartir recibo PDF provisional',
+                      sub: 'Enviar comprobante al cliente sin conexión',
+                      alTocar: () async {
+                        final err = await PdfComprobanteOffline.compartirCobro(e.ultimoCobroOffline!);
+                        if (err != null && context.mounted) {
+                          avisoCorto(context, err, mal: true);
+                        }
+                      },
+                    ),
                   if (e.cliente != null)
                     _FilaCob(
                       icono: Icons.replay_rounded,

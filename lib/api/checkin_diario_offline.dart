@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../modelos/util.dart';
 import 'almacen_local.dart';
 import 'api.dart';
+import 'compresor_fotos_offline.dart';
 
 /// Check-in diario de vehículo completado sin conexión, listo para subirse automáticamente con su `cliente_uuid`.
 class CheckinDiarioPendiente {
@@ -209,7 +210,7 @@ class ColaCheckinDiarioOffline {
     final limpia = uuid.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
     final destino = File('${dirFotos.path}/u_${uid}_${limpia}_$sufijo.jpg');
     try {
-      await origen.copy(destino.path);
+      await copiarFotoOptimizada(origen, destino.path);
       return destino.path;
     } catch (_) {
       return origen.path;

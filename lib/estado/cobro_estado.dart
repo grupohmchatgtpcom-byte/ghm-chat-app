@@ -1306,12 +1306,16 @@ class CobroEstado extends ChangeNotifier {
     _avisar();
   }
 
+  /// Último cobro guardado en cola sin conexión para permitir compartir su recibo PDF provisional al instante.
+  CobroPendiente? ultimoCobroOffline;
+
   /// `guardar`: el cobro con sus fotos (con remanente, sin ninguna, aunque quedara alguna de antes de cambiar de
   /// método). Un reintento con la misma clave no lo duplica. Devuelve el error, o null. Lo que el servidor rechaza por
   /// paso (el 422 con `errores`, como la web) queda en [errores], cada uno con su «Corregir».
   Future<String?> enviar() async {
     if (enviando) return null;
     enviando = true;
+    ultimoCobroOffline = null;
     _avisar();
     final conFotos = esRemanente ? const <File>[] : fotos;
     try {
@@ -1366,6 +1370,7 @@ class CobroEstado extends ChangeNotifier {
           fotosLocales: rutasCopia,
         );
         await ColaCobrosOffline.instancia.encolar(item, local: local);
+        ultimoCobroOffline = item;
         await local.guardar(_claveBorrador, '');
         enviado = {
           'ok': true,
@@ -1403,6 +1408,7 @@ class CobroEstado extends ChangeNotifier {
     final listaMismo = esMultiMismo ? List<ClienteCobro>.from(clientes) : <ClienteCobro>[];
     final f = mismoCliente ? facturas : const <FacturaCobro>[];
     uuid = nuevoUuid();
+    ultimoCobroOffline = null;
     fotos.clear();
     cliente = c;
     multiCliente = esMultiMismo;
