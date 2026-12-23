@@ -16,6 +16,7 @@ coverage/
 
 # Android
 /android/.gradle/
+.kotlin/
 /android/captures/
 /android/local.properties
 /android/app/debug
