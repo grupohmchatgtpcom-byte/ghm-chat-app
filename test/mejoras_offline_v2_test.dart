@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:chat_ghm/api/actualizador.dart';
 import 'package:chat_ghm/api/almacen_local.dart';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/api/bandeja_avisos.dart';
@@ -20,6 +22,7 @@ import 'package:chat_ghm/api/rutas_entrega_offline.dart';
 import 'package:chat_ghm/api/sincronizador_offline.dart';
 import 'package:chat_ghm/api/visitas_offline.dart';
 import 'package:chat_ghm/estado/chats_estado.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -862,5 +865,173 @@ void main() {
     final bandeja = await GestorColasOffline.instancia.listarTodo(uid, local: local);
     expect(bandeja.length, 2);
     expect(bandeja.every((x) => x.compartirPdf != null), isTrue);
+  });
+
+  test('10. Progreso estrictamente creciente (sin rebotar 71% -> 70%) en almacenes paralelos y en actualización de APK', () async {
+    // Parte A: 4 almacenes descargándose de 2 en 2 en paralelo con múltiples páginas, filtros y listas de precios extra.
+    final apiCat = Api(
+      cliente: MockClient((req) async {
+        final path = req.url.path;
+        if (path.endsWith('/catalogo/inicio')) {
+          final lid = int.tryParse(req.url.queryParameters['location_id'] ?? '1') ?? 1;
+          await Future<void>.delayed(Duration(milliseconds: lid.isEven ? 5 : 15));
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'location_id': lid,
+              'price_detal_type': 'pd1',
+              'price_mayor_type': 'pm1',
+              'ubicaciones': [
+                {
+                  'id': lid,
+                  'nombre': 'Sede #$lid',
+                  'detal': [
+                    {'k': 'pd1', 'label': 'Detal 1'},
+                    {'k': 'pd2', 'label': 'Detal 2'},
+                  ],
+                  'mayor': [
+                    {'k': 'pm1', 'label': 'Mayor 1'},
+                  ],
+                },
+              ],
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (path.endsWith('/catalogo/productos')) {
+          if (req.url.queryParameters['modo'] == 'filtros') {
+            await Future<void>.delayed(const Duration(milliseconds: 8));
+            return http.Response(jsonEncode({'data': []}), 200, headers: {'content-type': 'application/json'});
+          }
+          final page = int.tryParse(req.url.queryParameters['page'] ?? '1') ?? 1;
+          await Future<void>.delayed(Duration(milliseconds: page == 1 ? 6 : 12));
+          return http.Response(
+            jsonEncode({
+              'data': [
+                {'id': page * 10 + 1, 'product_name': 'PROD $page', 'sub_sku': 'S-$page', 'price_detal': 10, 'stock': 5},
+              ],
+              'current_page': page,
+              'last_page': 2,
+              'total': 2,
+            }),
+            200,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        return http.Response('{}', 404);
+      }),
+    )..token = 'tok_prog';
+
+    final barrasCat = <double>[];
+    final pctsCat = <int>[];
+    await CatalogoOffline.instancia.descargarTodos(
+      apiCat,
+      usuarioId: 91,
+      locationIds: const [1, 2, 3, 4],
+      incluirFotos: false,
+      maxAlmacenesConcurrentes: 2,
+      alProgreso: (p) {
+        barrasCat.add(p.progresoBarra);
+        pctsCat.add((p.progresoBarra * 100).floor());
+      },
+    );
+
+    expect(barrasCat.length, greaterThan(12));
+    for (var i = 1; i < barrasCat.length; i++) {
+      expect(
+        barrasCat[i],
+        greaterThanOrEqualTo(barrasCat[i - 1]),
+        reason: 'El progreso de almacenes paralelos retrocedió en el evento $i: ${barrasCat[i - 1]} -> ${barrasCat[i]}',
+      );
+      expect(pctsCat[i], greaterThanOrEqualTo(pctsCat[i - 1]));
+    }
+    expect(pctsCat.last, 100);
+
+    // Parte B: Descarga de actualización APK con corte a mitad (71 %) y reintento automático.
+    const totalBytes = 10000;
+    var intentosApk = 0;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('ghm.chat/instalar'),
+      (call) async {
+        if (call.method == 'abi') return 'arm64-v8a';
+        if (call.method == 'puede') return true;
+        return null;
+      },
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('open_filex'),
+      (call) async => jsonEncode({'type': 0, 'message': 'done'}),
+    );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('ghm.chat/instalar'), null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('open_filex'), null);
+    });
+
+    final apiApk = Api(
+      cliente: MockClient.streaming((req, _) async {
+        intentosApk++;
+        final ctrl = StreamController<List<int>>();
+        if (intentosApk == 1) {
+          // Llega al 71 % (7100 de 10000 bytes) y falla la red; incluso si el servidor en el intento 2 responde 200
+          // desde cero en vez de 206, el porcentaje mostrado al usuario nunca debe bajar de 71 % a 70 %.
+          Future<void>(() async {
+            ctrl.add(List<int>.filled(7000, 1));
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+            ctrl.add(List<int>.filled(100, 1));
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+            ctrl.addError(const SocketException('Corte de señal'));
+            await ctrl.close();
+          });
+          return http.StreamedResponse(ctrl.stream, 200, contentLength: totalBytes);
+        } else {
+          Future<void>(() async {
+            for (var k = 0; k < 10; k++) {
+              ctrl.add(List<int>.filled(1000, 2));
+              await Future<void>.delayed(const Duration(milliseconds: 2));
+            }
+            await ctrl.close();
+          });
+          return http.StreamedResponse(ctrl.stream, 200, contentLength: totalBytes);
+        }
+      }),
+    )..token = 'tok_apk';
+
+    // Inyectamos `path_provider` temporal para `Actualizador._archivo`.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (call) async => tmpDir.path,
+    );
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/path_provider'), null);
+    });
+
+    final actualizador = Actualizador(apiApk, local: local);
+    final pctsApk = <int>[];
+    final errApk = await actualizador.instalar(
+      VersionPublicada(
+        version: '9.9.9',
+        build: 9999,
+        notas: 'Prueba',
+        obligatoria: false,
+        tamanio: totalBytes,
+      ),
+      espera: const Duration(milliseconds: 10),
+      alProgreso: (p) => pctsApk.add((p * 100).floor()),
+    );
+    expect(errApk, isNull);
+    expect(intentosApk, 2);
+    expect(pctsApk, contains(71));
+    for (var i = 1; i < pctsApk.length; i++) {
+      expect(
+        pctsApk[i],
+        greaterThanOrEqualTo(pctsApk[i - 1]),
+        reason: 'El porcentaje de actualización APK bajó de ${pctsApk[i - 1]}% a ${pctsApk[i]}%',
+      );
+    }
+    expect(pctsApk.last, 100);
   });
 }

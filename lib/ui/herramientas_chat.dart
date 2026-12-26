@@ -6,7 +6,7 @@ import 'apariencia.dart';
 
 /// Las herramientas que la app ya hace por sí misma (fase 6, una por una). Las demás se ofrecen igual y dicen que
 /// por ahora se usan desde el chat web.
-const herramientasNativas = {'revision_gratis', 'mi_aviso', 'cobro', 'descuento', 'solicitud_pago', 'presupuesto', 'egreso', 'ingreso', 'observacion', 'catalogo', 'catalogo_tecno', 'mi_planificacion', 'planificacion_diaria', 'panel_equipo', 'cierre_cajas', 'cierre_tienda', 'devolucion_factura', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos', 'asistencia', 'carga_compra', 'solicitud_ajuste', 'solicitud_traslado', 'descuentos_dia', 'checkin_diario', 'lavado_vehiculo', 'salida_vehiculo', 'carga_combustible', 'descarga_combustible', 'checkin_equipos', 'checkin_llaves', 'checkin_supervisor_tienda', 'checkin_vehiculos', 'cambio_negociacion', 'cambio_retiro_entrega', 'conteo_inventario', 'codigos_barras', 'deuda_colaborador', 'hacer_entrega'};
+const herramientasNativas = {'revision_gratis', 'mi_aviso', 'olvido_marca', 'solicitud_deuda', 'cobro', 'descuento', 'solicitud_pago', 'presupuesto', 'egreso', 'ingreso', 'observacion', 'catalogo', 'catalogo_tecno', 'mi_planificacion', 'planificacion_diaria', 'panel_equipo', 'cierre_cajas', 'cierre_tienda', 'devolucion_factura', 'mi_ruta', 'planificar_rutas', 'pedido_pop', 'pedido_comodato', 'pedido', 'cotizacion', 'pos', 'asistencia', 'carga_compra', 'solicitud_ajuste', 'solicitud_traslado', 'descuentos_dia', 'checkin_diario', 'lavado_vehiculo', 'salida_vehiculo', 'carga_combustible', 'descarga_combustible', 'checkin_equipos', 'checkin_llaves', 'checkin_supervisor_tienda', 'checkin_vehiculos', 'cambio_negociacion', 'cambio_retiro_entrega', 'conteo_inventario', 'codigos_barras', 'deuda_colaborador', 'hacer_entrega'};
 
 /// Si el chat tiene el ⊞: los grupos y «Tú»; al admin (`permisos.admin`, el rol `Admin#<negocio>`), también los chats
 /// 1 a 1 (11 nov 2026, `App\Chat\HerramientasDelAdmin`). A quien no es admin, un 1 a 1 no le da herramientas.
@@ -336,8 +336,22 @@ class _HojaHerramientasState extends State<_HojaHerramientas> {
                   itemBuilder: (context, i) {
                     final h = filtradas[i];
                     final clave = aTexto(h['clave']);
+                    final esOlvido = clave == 'olvido_marca';
+                    final esSolDeuda = clave == 'solicitud_deuda';
+                    final iconoTxt = aTexto(h['icono']).isNotEmpty
+                        ? aTexto(h['icono'])
+                        : (esOlvido ? '🕒' : (esSolDeuda ? '🧾' : ''));
+                    final tituloTxt = aTexto(h['titulo']).isNotEmpty
+                        ? aTexto(h['titulo'])
+                        : (esOlvido ? 'Reportar marca / olvido' : (esSolDeuda ? 'Solicitud de carga de deuda' : clave));
+                    final subtituloTxt = aTexto(h['subtitulo']).isNotEmpty
+                        ? aTexto(h['subtitulo'])
+                        : (esOlvido ? 'RRHH / Asistencia' : (esSolDeuda ? 'Deudas de colaboradores' : ''));
                     final puede = h['puede_crear'] != false;
-                    final color = aColor(h['color']) ?? pal.azulPrimario;
+                    final color = aColor(h['color']) ??
+                        (esOlvido
+                            ? const Color(0xFFD97706)
+                            : (esSolDeuda ? const Color(0xFF0F766E) : pal.azulPrimario));
                     final nativa = herramientasNativas.contains(clave);
                     final fuera = widget.adminTodas && herramientaDeFuera(h);
                     final fav = herramientaFavorita(h);
@@ -360,7 +374,7 @@ class _HojaHerramientasState extends State<_HojaHerramientas> {
                                   height: 46,
                                   alignment: Alignment.center,
                                   decoration: BoxDecoration(color: color.withValues(alpha: 0.14), borderRadius: BorderRadius.circular(14)),
-                                  child: Text(aTexto(h['icono']), style: const TextStyle(fontSize: 24)),
+                                  child: Text(iconoTxt, style: const TextStyle(fontSize: 24)),
                                 ),
                                 const SizedBox(width: 12),
                                 Expanded(
@@ -370,7 +384,7 @@ class _HojaHerramientasState extends State<_HojaHerramientas> {
                                       Row(
                                         children: [
                                           Expanded(
-                                            child: Text(aTexto(h['titulo']), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
+                                            child: Text(tituloTxt, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: pal.tinta)),
                                           ),
                                           if (usos > 0)
                                             Container(
@@ -385,8 +399,8 @@ class _HojaHerramientasState extends State<_HojaHerramientas> {
                                             ),
                                         ],
                                       ),
-                                      if (aTexto(h['subtitulo']).isNotEmpty)
-                                        Text(aTexto(h['subtitulo']), style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(color))),
+                                      if (subtituloTxt.isNotEmpty)
+                                        Text(subtituloTxt, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: pal.oscuro(color))),
                                       const SizedBox(height: 3),
                                       Text(aTexto(h['descripcion']), maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5, color: pal.gris, height: 1.3)),
                                       if (!puede)

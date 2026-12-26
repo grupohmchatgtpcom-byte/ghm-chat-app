@@ -402,5 +402,35 @@ void main() {
       expect(find.text('No hay vehículos activos'), findsNothing);
       expect(find.byKey(const ValueKey('sv_carro_2')), findsOneWidget, reason: 'la lista que ya tenía');
     });
+
+    testWidgets('revision_diaria_hoy: false muestra badge ámbar y bloquea entrar a las 4 fotos; true o ausente permite pasar', (tester) async {
+      final datos = salidaJson();
+      final lista = (datos['vehiculos'] as List).cast<Map<String, dynamic>>();
+      lista[0] = {...lista[0], 'revision_diaria_hoy': false};
+      lista[1] = {...lista[1], 'revision_diaria_hoy': true};
+
+      final api = Api(cliente: MockClient((r) async => respuestaJson(datos)));
+      final e = SalidaVehiculoEstado(api, conv: 80);
+      await abrir(tester, e);
+
+      // Vehículo 1 tiene revision_diaria_hoy == false -> muestra badge ámbar
+      expect(find.byKey(const ValueKey('sv_falta_revision_1')), findsOneWidget);
+      expect(textoDe(tester, find.byKey(const ValueKey('sv_falta_revision_1'))), '⚠ Falta revisión diaria hoy');
+      // Vehículo 2 tiene revision_diaria_hoy == true -> no muestra badge
+      expect(find.byKey(const ValueKey('sv_falta_revision_2')), findsNothing);
+
+      // Al tocar vehículo 1, bloquea el paso con el aviso exacto y no pasa a FaseSalida.salida
+      await tester.tap(find.byKey(const ValueKey('sv_carro_1')));
+      await tester.pumpAndSettle();
+      expect(e.fase, FaseSalida.carros);
+      expect(find.text('¿A dónde va?'), findsNothing);
+      expect(find.text('Debes hacer la revisión diaria de Toyota Hilux antes de marcar su salida.'), findsOneWidget);
+
+      // Al tocar vehículo 2, permite continuar normal a tomar las 4 fotos
+      await tester.tap(find.byKey(const ValueKey('sv_carro_2')));
+      await tester.pumpAndSettle();
+      expect(e.fase, FaseSalida.salida);
+      expect(find.text('¿A dónde va?'), findsOneWidget);
+    });
   });
 }

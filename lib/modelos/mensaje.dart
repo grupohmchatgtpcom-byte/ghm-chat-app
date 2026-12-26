@@ -207,6 +207,7 @@ class FichaAccion {
         'asistencia_autorizacion': 'Asistencia',
         'asistencia_foto': 'Asistencia',
         'asistencia_aviso': 'Aviso de asistencia',
+        'olvido_marca': 'Reporte de marca',
         'cierre_caja': 'Cierre de caja',
         'cierre_flujo': 'Cierre del flujo de caja',
         'visita': 'Visita',
@@ -223,6 +224,7 @@ class FichaAccion {
         'revision_pedido': 'Pedido de cliente',
         'despacho_ruta': 'Ruta de despacho',
         'deuda_colaborador': 'Deuda de colaborador',
+        'solicitud_deuda': 'Solicitud de carga de deuda',
         'verificacion_pago_tienda': 'Verificación de pago',
       }[entidadTipo] ??
       'Ficha';
@@ -230,7 +232,7 @@ class FichaAccion {
   /// De quién o de qué es, en una línea, mientras la ficha no tenga su tarjeta (fase 5). Sale del snapshot: el
   /// `contenido` de las fichas nuevas (cobro, cotización, aviso de asistencia) es su JSON y no se enseña tal cual.
   String get lineaPrincipal {
-    for (final k in const ['linea', 'cliente', 'cliente_nombre', 'tienda_nombre', 'colaborador', 'descripcion', 'titulo']) {
+    for (final k in const ['linea', 'cliente', 'cliente_nombre', 'tienda_nombre', 'colaborador', 'colaborador_nombre', 'descripcion', 'titulo', 'tipo_etiqueta']) {
       final v = _textoDe(snapshot[k]);
       if (v.isNotEmpty) return v;
     }

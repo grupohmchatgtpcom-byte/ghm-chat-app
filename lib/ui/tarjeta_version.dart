@@ -259,7 +259,11 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
       _error = null;
     });
     final e = await widget.actualizador.instalar(_v, alProgreso: (p) {
-      if (mounted) setState(() => _progreso = p);
+      if (!mounted) return;
+      final sig = p.clamp(0.0, 1.0);
+      if (sig < _progreso) return;
+      if (sig < 1.0 && _progreso > 0 && (sig - _progreso) < 0.002) return;
+      setState(() => _progreso = sig);
     });
     if (!mounted) return;
     setState(() {
@@ -277,8 +281,10 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
   String get _mb {
     if (_v.tamanio <= 0) return '';
     final total = _v.tamanio / (1024 * 1024);
+    final bajados = (total * _progreso).clamp(0.0, total);
+    final faltan = (total - bajados).clamp(0.0, total);
     String f(double x) => x.toStringAsFixed(1).replaceAll('.', ',');
-    return '${f(total * _progreso)} de ${f(total)} MB';
+    return '${f(bajados)} de ${f(total)} MB · faltan ${f(faltan)} MB';
   }
 
   @override
@@ -335,30 +341,41 @@ class _TarjetaActualizacionState extends State<TarjetaActualizacion> with Widget
         : const SizedBox(height: 8);
     switch (_paso) {
       case _Paso.bajando:
+        final pct = (_progreso * 100).floor().clamp(0, 99);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(999),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: _progreso > 0 && _progreso < 1 ? _progreso : (_progreso >= 1 ? 1 : 0)),
-                duration: const Duration(milliseconds: 200),
-                builder: (_, valor, __) => LinearProgressIndicator(
-                  value: _progreso <= 0 ? null : valor,
-                  minHeight: 10,
-                  color: pal.azulPrimario,
-                  backgroundColor: pal.claro(Color(0xFFE0E7FF)),
-                ),
+              child: LinearProgressIndicator(
+                value: _progreso <= 0 ? null : _progreso.clamp(0.0, 1.0),
+                minHeight: 10,
+                color: pal.azulPrimario,
+                backgroundColor: pal.claro(const Color(0xFFE0E7FF)),
               ),
             ),
             const SizedBox(height: 10),
             Row(
               children: [
-                Text(_progreso >= 1 ? 'Abriendo el instalador…' : 'Bajando… ${(_progreso * 100).round()} %',
-                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, color: pal.tinta)),
+                Text(
+                  _progreso >= 1 ? 'Abriendo el instalador…' : 'Bajando… $pct %',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: pal.tinta,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
                 const Spacer(),
                 if (_mb.isNotEmpty && _progreso < 1)
-                  Text(_mb, style: TextStyle(fontSize: 12.5, color: pal.gris, fontFeatures: [FontFeature.tabularFigures()])),
+                  Flexible(
+                    child: Text(
+                      _mb,
+                      textAlign: TextAlign.right,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: pal.gris, fontFeatures: const [FontFeature.tabularFigures()]),
+                    ),
+                  ),
               ],
             ),
             const SizedBox(height: 6),

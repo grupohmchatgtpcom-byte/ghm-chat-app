@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
@@ -2367,6 +2368,7 @@ class _LineaCaja extends StatelessWidget {
     final dif = aNum(l['diferencia']);
     final precio = aNum(l['precio']);
     final corregida = aBool(l['corregida']);
+    final cambioVivo = l['stock_vivo'] != null && (aNum(l['stock_vivo']) - aNum(l['sistema'])).abs() > 0.0001;
     final ops = [txt(l, 'editado_por'), txt(l, 'editado_at')].where((s) => s.isNotEmpty).map((s) => ' · $s').join();
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 8),
@@ -2390,9 +2392,17 @@ class _LineaCaja extends StatelessWidget {
                     Text.rich(TextSpan(
                       style: TextStyle(fontSize: 12, color: pal.gris),
                       children: [
-                        TextSpan(text: 'Sistema ${cantConteo(aNum(l['sistema']))} · ${aNumONulo(l['contado']) == null ? 'sin contar' : 'contado ${cantConteo(aNumONulo(l['contado']))}'}'),
+                        TextSpan(text: 'Sistema ${cantLineaConteo(aNum(l['sistema']), l)}'),
+                        if (cambioVivo)
+                          TextSpan(
+                            text: ' · hoy ${cantLineaConteo(aNum(l['stock_vivo']), l)}',
+                            style: TextStyle(fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB45309))),
+                          ),
+                        TextSpan(
+                          text: ' · ${aNumONulo(l['contado']) == null ? 'sin contar' : 'contado ${cantLineaConteo(aNumONulo(l['contado']), l)}'}',
+                        ),
                         if (corregida)
-                          TextSpan(text: ' ${cantConteo(aNum(l['contado_supervisor']))}', style: const TextStyle(decoration: TextDecoration.lineThrough)),
+                          TextSpan(text: ' ${cantLineaConteo(aNum(l['contado_supervisor']), l)}', style: const TextStyle(decoration: TextDecoration.lineThrough)),
                       ],
                     )),
                   ],
@@ -2598,25 +2608,63 @@ class _EditorLineaState extends State<_EditorLinea> {
   /// Al añadir a una caja, la cantidad tiene que caer en SU sentido (lo vuelve a mirar el servidor, con este texto).
   String _fuera(double v) {
     if (widget.tipo != 'anadir') return '';
+    final sisTxt = cantLineaConteo(_sistema, widget.linea);
     if (widget.caja == 'faltante' && !(v < _sistema)) {
-      return 'En Faltantes lo contado tiene que ser MENOR que el sistema (${cantConteo(_sistema)}). Si hay más, añádelo en Sobrantes.';
+      return 'En Faltantes lo contado tiene que ser MENOR que el sistema ($sisTxt). Si hay más, añádelo en Sobrantes.';
     }
     if (widget.caja == 'sobrante' && !(v > _sistema)) {
-      return 'En Sobrantes lo contado tiene que ser MAYOR que el sistema (${cantConteo(_sistema)}). Si hay menos, añádelo en Faltantes.';
+      return 'En Sobrantes lo contado tiene que ser MAYOR que el sistema ($sisTxt). Si hay menos, añádelo en Faltantes.';
     }
     return '';
   }
 
-  /// Cómo queda la línea con lo que se escribe.
-  (String, bool) _previa() {
+  /// Cómo queda la línea con lo que se escribe, calculando el ajuste efectivo y el stock final real con la misma regla del servidor.
+  ({String texto, bool mal, String alertaNegativo}) _previa() {
     final v = leerCantidadConteo(_cant.text);
-    if (v == null || v.isNaN) return ('', false);
+    if (v == null || v.isNaN) return (texto: '', mal: false, alertaNegativo: '');
     final fuera = _fuera(v);
-    if (fuera.isNotEmpty) return (fuera, true);
-    final dif = r4(v - _sistema);
-    if (dif == 0) return ('Queda exacto, lo mismo que el sistema: sale de su caja.', false);
-    final precio = aNum(widget.linea['precio']);
-    return ('Queda: ${dif < 0 ? 'falta' : 'sobra'} ${cantConteo(dif.abs())}${precio > 0 ? ' · ${dineroConteo(dif.abs() * precio)}' : ''}', false);
+    if (fuera.isNotEmpty) return (texto: fuera, mal: true, alertaNegativo: '');
+
+    final l = widget.linea;
+    final sis = _sistema;
+    final vivo = l['stock_vivo'] != null ? aNum(l['stock_vivo']) : sis;
+    final dif = r4(v - sis);
+    var difEf = dif;
+    if (dif < 0) {
+      if (vivo <= 0) {
+        difEf = 0;
+      } else if (vivo + dif < 0) {
+        difEf = r4(-vivo);
+      }
+    } else if (dif > 0 && sis < 0 && vivo > sis) {
+      final yaRep = math.min(sis.abs(), r4(vivo - sis));
+      difEf = r4(math.max(0.0, dif - yaRep));
+    }
+    final stockFinal = r4(vivo + difEf);
+    final sufijoStock = ' · Stock quedará en ${cantLineaConteo(stockFinal, l)}';
+
+    var alerta = '';
+    if (sis < 0 && v > 0) {
+      final sisTxt = cantLineaConteo(sis, l);
+      final vTxt = cantLineaConteo(v, l);
+      final finTxt = cantLineaConteo(stockFinal, l);
+      alerta =
+          '⚠️ El sistema estaba en $sisTxt: escribir $vTxt indica que sí hay $vTxt físico en tienda y el stock quedará en $finTxt. Si NO hay físico en tienda, usa 0 para dejar el stock en 0.';
+    }
+
+    if (dif == 0) {
+      return (
+        texto: 'Queda exacto, lo mismo que el sistema: sale de su caja$sufijoStock.',
+        mal: false,
+        alertaNegativo: alerta,
+      );
+    }
+    final precio = aNum(l['precio']);
+    return (
+      texto: 'Queda: ${dif < 0 ? 'falta' : 'sobra'} ${cantLineaConteo(dif.abs(), l)}${precio > 0 ? ' · ${dineroConteo(dif.abs() * precio)}' : ''}$sufijoStock',
+      mal: false,
+      alertaNegativo: alerta,
+    );
   }
 
   Future<void> _guardar() async {
@@ -2677,7 +2725,9 @@ class _EditorLineaState extends State<_EditorLinea> {
     final quitar = widget.tipo == 'quitar';
     final titulo = quitar ? 'Quitar de $_nombreCaja' : (widget.tipo == 'anadir' ? 'Añadir a $_nombreCaja' : 'Corregir la cantidad');
     final previa = _previa();
-    final pista = widget.tipo == 'anadir' ? (widget.caja == 'faltante' ? 'Menos de ${cantConteo(_sistema)}' : 'Más de ${cantConteo(_sistema)}') : null;
+    final sisTxt = cantLineaConteo(_sistema, l);
+    final cambioVivo = l['stock_vivo'] != null && (aNum(l['stock_vivo']) - _sistema).abs() > 0.0001;
+    final pista = widget.tipo == 'anadir' ? (widget.caja == 'faltante' ? 'Menos de $sisTxt' : 'Más de $sisTxt') : null;
     final guardar = quitar ? 'Quitar de la caja' : (widget.tipo == 'anadir' ? 'Guardar en $_nombreCaja' : 'Guardar la corrección');
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
@@ -2691,14 +2741,26 @@ class _EditorLineaState extends State<_EditorLinea> {
               Text(titulo, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: pal.tinta)),
               const SizedBox(height: 4),
               Text(txt(l, 'producto'), style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.tinta2)),
-              Text(
-                'Sistema ${cantConteo(_sistema)} · ${aBool(l['sin_contar']) ? 'el analista no lo contó' : 'contó el analista ${cantConteo(aNum(l['contado_supervisor']))}'}'
-                '${aBool(l['corregida']) ? ' · ahora ${cantConteo(aNumONulo(l['contado']))}' : ''}',
-                style: TextStyle(fontSize: 12.5, color: pal.gris),
+              Text.rich(
+                TextSpan(
+                  style: TextStyle(fontSize: 12.5, color: pal.gris),
+                  children: [
+                    TextSpan(text: 'Sistema $sisTxt'),
+                    if (cambioVivo)
+                      TextSpan(
+                        text: ' · hoy ${cantLineaConteo(aNum(l['stock_vivo']), l)}',
+                        style: TextStyle(fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFFB45309))),
+                      ),
+                    TextSpan(
+                      text: ' · ${aBool(l['sin_contar']) ? 'el analista no lo contó' : 'contó el analista ${cantLineaConteo(aNum(l['contado_supervisor']), l)}'}'
+                          '${aBool(l['corregida']) ? ' · ahora ${cantLineaConteo(aNumONulo(l['contado']), l)}' : ''}',
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 12),
               if (quitar)
-                Text('Queda exacto: lo contado pasa a ser lo del sistema (${cantConteo(_sistema)}). Sale de la caja y se puede volver a añadir.',
+                Text('Queda exacto: lo contado pasa a ser lo del sistema ($sisTxt). Sale de la caja y se puede volver a añadir.',
                     style: TextStyle(fontSize: 13, color: pal.tinta2, height: 1.35))
               else ...[
                 TextField(
@@ -2707,16 +2769,64 @@ class _EditorLineaState extends State<_EditorLinea> {
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   onChanged: (_) => setState(() => _error = ''),
                   decoration: InputDecoration(
-                    labelText: 'Cantidad contada${txt(l, 'unidad').isEmpty ? '' : ' (${txt(l, 'unidad')})'}',
+                    labelText: 'Existencia física real en tienda${txt(l, 'unidad').isEmpty ? '' : ' (${txt(l, 'unidad')})'}',
                     hintText: pista,
                     border: const OutlineInputBorder(),
                   ),
                 ),
-                if (previa.$1.isNotEmpty)
+                if (previa.texto.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Text(previa.$1,
-                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: previa.$2 ? pal.oscuro(_rojo) : pal.tinta2, height: 1.35)),
+                    child: Text(previa.texto,
+                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: previa.mal ? pal.oscuro(_rojo) : pal.tinta2, height: 1.35)),
+                  ),
+                if (previa.alertaNegativo.isNotEmpty)
+                  Container(
+                    key: const ValueKey('cn_editor_alerta_negativo'),
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+                    decoration: BoxDecoration(
+                      color: pal.claro(const Color(0xFFFFFBEB)),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: pal.claro(const Color(0xFFF59E0B))),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          previa.alertaNegativo,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            height: 1.35,
+                            fontWeight: FontWeight.w600,
+                            color: pal.oscuro(const Color(0xFF92400E)),
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        OutlinedButton(
+                          key: const ValueKey('cn_editor_poner_cero'),
+                          onPressed: _guardando
+                              ? null
+                              : () {
+                                  _cant.value = const TextEditingValue(
+                                    text: '0',
+                                    selection: TextSelection.collapsed(offset: 1),
+                                  );
+                                  setState(() => _error = '');
+                                },
+                          style: OutlinedButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: pal.oscuro(const Color(0xFF92400E)),
+                            side: BorderSide(color: pal.oscuro(const Color(0xFFD97706))),
+                            backgroundColor: pal.tarjeta,
+                          ),
+                          child: const Text(
+                            'Poner 0 físico (dejar stock en 0)',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
               ],
               const SizedBox(height: 12),

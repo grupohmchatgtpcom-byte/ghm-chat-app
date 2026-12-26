@@ -115,13 +115,14 @@ Map<String, dynamic> inicioJson({List<Map<String, dynamic>>? items, bool puedeCr
     };
 
 /// Una línea del detalle (`ConteoEnMiPanel::lineasDelDetalle`).
-Map<String, dynamic> lineaJson({int id = 900, String producto = 'Aceite 20W50', double sistema = 5, double contado = 3, String caja = 'faltante', bool foto = true, String? imagen}) => {
+Map<String, dynamic> lineaJson({int id = 900, String producto = 'Aceite 20W50', double sistema = 5, double contado = 3, String caja = 'faltante', bool foto = true, String? imagen, double? stockVivo}) => {
       'id': id,
       'producto': producto,
       'imagen': imagen,
       'sku': 'AC-20',
       'unidad': 'Und',
       'sistema': sistema,
+      if (stockVivo != null) 'stock_vivo': stockVivo,
       'contado_supervisor': contado,
       'diferencia_supervisor': contado - sistema,
       'contado': contado,
@@ -438,9 +439,9 @@ void main() {
     await tester.tap(find.text('✏️ Corregir'));
     await tester.pumpAndSettle();
     expect(find.text('Corregir la cantidad'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Cantidad contada (Und)'), '4,5');
+    await tester.enterText(find.widgetWithText(TextField, 'Existencia física real en tienda (Und)'), '4,5');
     await tester.pump();
-    expect(find.text('Queda: falta 0,5 · \$5,00'), findsOneWidget, reason: 'cómo queda, antes de guardar');
+    expect(find.text('Queda: falta 0,5 · \$5,00 · Stock quedará en 4,5'), findsOneWidget, reason: 'cómo queda, antes de guardar');
     await tester.tap(find.widgetWithText(FilledButton, 'Guardar la corrección'));
     await tester.pump();
     expect(find.text('Escribe la observación de Operaciones.'), findsOneWidget, reason: 'la observación es obligatoria');
@@ -461,10 +462,10 @@ void main() {
     await tester.tap(find.text('Filtro de aire').last);
     await tester.pumpAndSettle();
     expect(find.text('Añadir a Faltantes'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Cantidad contada (Und)'), '3');
+    await tester.enterText(find.widgetWithText(TextField, 'Existencia física real en tienda (Und)'), '3');
     await tester.pump();
     expect(find.text('En Faltantes lo contado tiene que ser MENOR que el sistema (2). Si hay más, añádelo en Sobrantes.'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Cantidad contada (Und)'), '1');
+    await tester.enterText(find.widgetWithText(TextField, 'Existencia física real en tienda (Und)'), '1');
     await tester.enterText(find.widgetWithText(TextField, 'Observación de Operaciones'), 'Faltaba uno');
     await tester.tap(find.widgetWithText(FilledButton, 'Guardar en Faltantes'));
     await tester.pumpAndSettle();
@@ -785,6 +786,54 @@ void main() {
       await tester.pump(const Duration(milliseconds: 600));
       expect(find.text('Falta la foto del producto: tómala para agregarlo.'), findsOneWidget, reason: 'sin foto no se agrega');
       expect(pedidas.where((r) => r.url.path.endsWith('/inventory-counts')), isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('stock_vivo y sistema negativo: muestra hoy Y, calcula stock final efectivo y alerta con botón Poner 0 físico', (tester) async {
+      telefono(tester);
+      final enOps = tarjetaJson(clave: 'aceptado', texto: 'Por revisar en Operaciones', color: 'teal', fase: 3, acciones: const []);
+      final det = detalleJson(
+        item: enOps,
+        editar: true,
+        lineas: [
+          lineaJson(
+            id: 950,
+            producto: 'Bujía Iridium',
+            sistema: -2,
+            contado: 2,
+            caja: 'sobrante',
+            stockVivo: 0,
+          ),
+        ],
+      );
+      final api = Api(cliente: MockClient((r) async => respuestaJson(det)));
+      await tester.pumpWidget(MaterialApp(home: ConteoDetallePantalla(api: api, id: 53)));
+      await tester.pumpAndSettle();
+
+      // Bajar en la lista perezosa hasta la caja de Sobrantes donde está Bujía Iridium
+      final hoja = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.text('Bujía Iridium'), 250, scrollable: hoja);
+      await tester.pumpAndSettle();
+
+      // La fila en Sobrantes muestra Sistema −2 · hoy 0
+      expect(find.textContaining('Sistema −2 · hoy 0', findRichText: true), findsOneWidget);
+
+      await tester.ensureVisible(find.text('✏️ Corregir'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('✏️ Corregir'));
+      await tester.pumpAndSettle();
+
+      // En _EditorLinea: sis=-2, vivo=0, v=2 => dif=4, yaRep=min(2, 2)=2 => difEf=2 => stockFinal=2
+      expect(find.textContaining('Stock quedará en 2'), findsWidgets);
+      expect(find.byKey(const ValueKey('cn_editor_alerta_negativo')), findsOneWidget);
+      expect(find.byKey(const ValueKey('cn_editor_poner_cero')), findsOneWidget);
+
+      // Tocar el botón rápido «Poner 0 físico (dejar stock en 0)» pone 0 y actualiza la vista previa
+      await tester.tap(find.byKey(const ValueKey('cn_editor_poner_cero')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('cn_editor_alerta_negativo')), findsNothing);
+      // Con v=0, sis=-2, vivo=0 => dif=2, yaRep=2 => difEf=0 => stockFinal=0
+      expect(find.textContaining('Stock quedará en 0'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     });
   });

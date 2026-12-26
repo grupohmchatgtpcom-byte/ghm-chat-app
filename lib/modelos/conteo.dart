@@ -21,6 +21,28 @@ String cantConteo(num? n) {
   return '${r < 0 ? '−' : ''}${_miles(partes[0])}${partes.length > 1 ? ',${partes[1]}' : ''}';
 }
 
+/// Formatea una cantidad de línea de conteo respetando el empaque (`bulto > 1`) si la línea lo trae (`cantLinea` de la web),
+/// o con [cantConteo] cuando se cuenta por unidades.
+String cantLineaConteo(num? n, Map<String, dynamic> l) {
+  if (n == null) return '—';
+  final b = aNum(l['bulto']) > 1 ? aNum(l['bulto']).round() : 0;
+  if (b <= 1) return cantConteo(n);
+  final r = n.toDouble();
+  final uds = (r.abs() * b).round();
+  if (uds == 0) return '0';
+  final c = uds ~/ b;
+  final s = uds % b;
+  final String txt;
+  if (c > 0 && s > 0) {
+    txt = '${_miles('$c')} ${c == 1 ? 'caja' : 'cajas'} y $s ${s == 1 ? 'suelta' : 'sueltas'}';
+  } else if (c > 0) {
+    txt = '${_miles('$c')} ${c == 1 ? 'caja' : 'cajas'}';
+  } else {
+    txt = '$s ${s == 1 ? 'suelta' : 'sueltas'}';
+  }
+  return '${r < -0.00005 ? '−' : ''}$txt';
+}
+
 /// «$1.234,50» o «−$12,00» (`dinero` de la web y `AvisoConteo::dinero`): siempre con sus dos decimales.
 String dineroConteo(num n) {
   final r = (n * 100).round() / 100;

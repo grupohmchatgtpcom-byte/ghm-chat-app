@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.0.3",
+    "build": 129,
+    "fecha": "2026-12-26",
+    "novedades": [
+      {
+        "emoji": "🧾",
+        "titulo": "Solicitud de carga de deuda y tablero en Mi panel",
+        "texto": "Solicita cargar una deuda a cualquier colaborador activo con cálculo en vivo en Bs, hasta 5 fotos de soporte, ficha interactiva en el chat y dashboard con aprobación directa a CxP."
+      },
+      {
+        "emoji": "🕒",
+        "titulo": "Reportar marca / olvido y acciones de RRHH en el chat",
+        "texto": "Reporta olvidos o correcciones de tus propias marcas dentro de las últimas 36 horas y resuélvelas en 1 toque desde la tarjeta del grupo."
+      },
+      {
+        "emoji": "🧮",
+        "titulo": "Stock en vivo y protección de negativos en Conteo de inventario",
+        "texto": "Operaciones ve el stock actual del día cuando cambió tras la foto, el stock final exacto al editar y una alerta rápida para dejar en 0 productos con stock negativo."
+      },
+      {
+        "emoji": "🚗",
+        "titulo": "Control de revisión diaria en Marcar salida y progreso continuo",
+        "texto": "Marcar salida verifica primero la revisión diaria del vehículo y las barras de descarga avanzan de forma continua sin retrocesos."
+      }
+    ]
+  },
+  {
     "version": "1.0.2",
     "build": 128,
     "fecha": "2026-12-22",

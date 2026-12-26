@@ -54,10 +54,13 @@ class DescargaSegundoPlano {
     } catch (_) {}
   }
 
+  int _ultimoPctEnviado = -1;
+
   Future<void> iniciar({
     String titulo = 'Descargando material sin conexión',
     String detalle = 'Preparando datos…',
   }) async {
+    _ultimoPctEnviado = -1;
     if (modoPrueba) {
       activaEnPrueba = true;
       ultimoDetallePrueba = detalle;
@@ -79,7 +82,12 @@ class DescargaSegundoPlano {
   }
 
   Future<void> actualizar({required String detalle, double? progreso}) async {
-    final pct = progreso == null ? -1 : (progreso.clamp(0.0, 1.0) * 100).round();
+    var pct = progreso == null ? -1 : (progreso.clamp(0.0, 1.0) * 100).floor();
+    if (pct >= 0 && pct < _ultimoPctEnviado) {
+      pct = _ultimoPctEnviado;
+    } else if (pct >= 0) {
+      _ultimoPctEnviado = pct;
+    }
     if (modoPrueba) {
       ultimoDetallePrueba = detalle;
       ultimoPorcentajePrueba = pct;
@@ -99,6 +107,7 @@ class DescargaSegundoPlano {
   }
 
   Future<void> terminar() async {
+    _ultimoPctEnviado = -1;
     if (modoPrueba) {
       activaEnPrueba = false;
       return;
@@ -118,6 +127,7 @@ class DescargaSegundoPlano {
     activaEnPrueba = false;
     ultimoDetallePrueba = '';
     ultimoPorcentajePrueba = -1;
+    _ultimoPctEnviado = -1;
     alDetener = null;
     alDispararHorario = null;
   }

@@ -6,6 +6,7 @@ import 'util.dart';
 /// para crear el grupo y cambiar las suyas.
 const herramientasDeGrupo = <(String clave, String icono, String nombre)>[
   ('mi_aviso', '⏰', 'Avisar a RRHH'),
+  ('olvido_marca', '🕒', 'Reportar marca / olvido'),
   ('mi_planificacion', '📅', 'Mi planificación'),
   ('planificacion_diaria', '📋', 'Planificación diaria'),
   ('panel_equipo', '👥', 'Panel del equipo'),
@@ -47,6 +48,7 @@ const herramientasDeGrupo = <(String clave, String icono, String nombre)>[
   ('checkin_llaves', '🔑', 'Checkin de llaves'),
   ('checkin_supervisor_tienda', '🛡️', 'Checkin Supervisor de Tienda'),
   ('deuda_colaborador', '🧾', 'Deuda de colaborador'),
+  ('solicitud_deuda', '🧾', 'Solicitud de carga de deuda'),
   ('hacer_entrega', '📦', 'Hacer entrega'),
 ];
 

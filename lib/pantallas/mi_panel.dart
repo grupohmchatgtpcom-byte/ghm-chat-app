@@ -58,6 +58,7 @@ import 'tecno_panel.dart';
 import 'tecno_ventas.dart';
 import 'deudas_colaboradores.dart';
 import 'entregas_ghm.dart';
+import 'solicitudes_deuda.dart';
 import 'verificacion_pagos_tienda.dart';
 import '../ui/apariencia.dart';
 import '../ui/flujo_caja_ui.dart';
@@ -698,6 +699,19 @@ class _Botones extends StatelessWidget {
           vez: p,
           resumenInicial: p.deudasColaboradoresResumen,
           alTocar: () => abrir(DeudasColaboradoresPantalla(api: api)),
+        ),
+      );
+    }
+    if (p.ve('solicitudes_deuda')) {
+      agregar(
+        'solicitudes_deuda',
+        'Solicitudes de carga de deuda',
+        'solicitudes deuda prestamo carga colaboradores adelanto aprobar rotura faltante cxp',
+        BotonSolicitudesDeudaPanel(
+          api: api,
+          vez: p,
+          resumenInicial: p.solicitudesDeudaResumen,
+          alTocar: () => abrir(SolicitudesDeudaPantalla(api: api)),
         ),
       );
     }
@@ -2818,9 +2832,28 @@ class _HojaCentroOfflineMiPanelState extends State<_HojaCentroOfflineMiPanel> {
                   ],
                   const SizedBox(height: 14),
                   if (sync.descargando) ...[
-                    Text(
-                      sync.etapaActual.isEmpty ? 'Descargando material…' : sync.etapaActual,
-                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            sync.etapaActual.isEmpty ? 'Descargando material…' : sync.etapaActual,
+                            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.tinta),
+                          ),
+                        ),
+                        if (sync.progreso != null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Text(
+                              '${(sync.progreso!.clamp(0.0, 1.0) * 100).floor().clamp(0, 99)} %',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: pal.oscuro(const Color(0xFF15803D)),
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 6),
                     ClipRRect(

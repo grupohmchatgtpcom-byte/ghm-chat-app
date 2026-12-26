@@ -44,6 +44,7 @@ enum TipoFicha {
   visita,
   observacion,
   avisoAsistencia,
+  olvidoMarca,
   asistencia,
   cierreCaja,
   cierreFlujo,
@@ -74,6 +75,7 @@ enum TipoFicha {
   planificacionDiaria,
   despachoRuta,
   deudaColaborador,
+  solicitudDeuda,
   verificacionPagoTienda,
   entregaGhm,
   tramite,
@@ -89,6 +91,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'visita' || c == 'visita') return TipoFicha.visita;
   if (t == 'observacion' || c == 'observacion') return TipoFicha.observacion;
   if (t == 'asistencia_aviso') return TipoFicha.avisoAsistencia;
+  if (t == 'olvido_marca' || c == 'olvido_marca') return TipoFicha.olvidoMarca;
   if (t == 'asistencia' || t == 'asistencia_autorizacion') return TipoFicha.asistencia;
   if (t == 'cierre_caja') return TipoFicha.cierreCaja;
   // El cierre del día del Flujo de Caja (2 nov 2026; obligatorio desde el 13 nov, `AvisoCierreFlujo`).
@@ -148,6 +151,7 @@ TipoFicha tipoDeFicha(FichaAccion f) {
   if (t == 'planificacion_diaria' || c == 'planificacion_diaria') return TipoFicha.planificacionDiaria;
   if (t == 'despacho_ruta' || c == 'despacho_ruta' || fmt == 'despacho_ruta') return TipoFicha.despachoRuta;
   if (t == 'deuda_colaborador' || c == 'deuda_colaborador' || fmt == 'deuda_colaborador') return TipoFicha.deudaColaborador;
+  if (t == 'solicitud_deuda' || c == 'solicitud_deuda' || fmt == 'solicitud_deuda') return TipoFicha.solicitudDeuda;
   if (t == 'verificacion_pago_tienda' || c == 'verificacion_pago_tienda' || fmt == 'verificacion_pago_tienda') return TipoFicha.verificacionPagoTienda;
   if (t == 'entrega_ghm' || c == 'hacer_entrega' || fmt == 'entrega_ghm' || aTexto(f.snapshot['tipo_tarjeta']) == 'entrega_ghm') return TipoFicha.entregaGhm;
   return TipoFicha.tramite;

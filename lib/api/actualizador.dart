@@ -136,9 +136,17 @@ class Actualizador {
         if (await f.exists()) await f.delete();
         final a = await abi();
         final urlDescarga = a.isNotEmpty ? '$apiBase/descargar?abi=${Uri.encodeQueryComponent(a)}' : '$apiBase/descargar';
+        var maxProgreso = 0.0;
+        void reportarProgreso(double p) {
+          final acotado = p.clamp(0.0, 1.0);
+          if (acotado < maxProgreso) return;
+          maxProgreso = acotado;
+          alProgreso?.call(maxProgreso);
+        }
+
         for (var intento = 1;; intento++) {
           try {
-            await api.descargar(urlDescarga, f, alProgreso: alProgreso, tamanio: v.tamanio, continuar: true);
+            await api.descargar(urlDescarga, f, alProgreso: reportarProgreso, tamanio: v.tamanio, continuar: true);
             break;
           } on ApiError catch (e) {
             if (!e.sinRed || intento >= reintentos) rethrow;

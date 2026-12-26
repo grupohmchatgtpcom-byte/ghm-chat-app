@@ -914,12 +914,21 @@ class VisitasOffline {
     void Function(String etapa, int actual, int total)? alProgreso,
     bool Function()? cancelado,
   }) async {
-    alProgreso?.call('Descargando ruta del día…', 0, 1);
+    const escalaTotal = 1000;
+    var maxPaso = 0;
+    void emitirProgreso(String etapa, double fraccionContinua) {
+      final paso = (fraccionContinua.clamp(0.0, 1.0) * escalaTotal).round();
+      if (paso > maxPaso) maxPaso = paso;
+      alProgreso?.call(etapa, maxPaso, escalaTotal);
+    }
+
+    emitirProgreso('Descargando ruta del día…', 0.03);
     final inicio = exigirExito(await api.get('/rutas/chat/inicio'));
     await guardarInicio(usuarioId, inicio);
     final hoy = aTexto(inicio['hoy']);
     if (cancelado?.call() ?? false) throw const _Cancelado();
 
+    emitirProgreso('Descargando paradas del día…', 0.08);
     final miRuta = exigirExito(await api.get('/rutas/chat/mi-ruta', query: {
       'fecha': hoy,
       if (vendedorId > 0) 'vendedor_id': '$vendedorId',
@@ -927,11 +936,15 @@ class VisitasOffline {
     await guardarMiRuta(usuarioId, miRuta, vendedorId: vendedorId);
     if (cancelado?.call() ?? false) throw const _Cancelado();
 
+    emitirProgreso('Descargando rutas asignadas…', 0.13);
     final asignada = exigirExito(await api.get('/rutas/chat/ruta-asignada', query: {
       if (vendedorId > 0) 'vendedor_id': '$vendedorId',
     }));
     await guardarRutaAsignada(usuarioId, asignada, vendedorId: vendedorId);
     if (cancelado?.call() ?? false) throw const _Cancelado();
+
+    final esGerenteEquipo = vendedorId == 0 && aBool(miRuta['elige_vendedor']);
+    final topeCarteraPropia = esGerenteEquipo ? 0.35 : 0.58;
 
     // Cartera paginada propia (o del vendedor pedido).
     final todosClientes = <Map<String, dynamic>>[];
@@ -941,7 +954,11 @@ class VisitasOffline {
     var hayMas = true;
     while (hayMas && pag <= 25) {
       if (cancelado?.call() ?? false) throw const _Cancelado();
-      alProgreso?.call('Descargando cartera de clientes (pág. $pag)…', pag, pag + (hayMas ? 1 : 0));
+      final fracPag = 1.0 - (1.0 / (pag + 1));
+      emitirProgreso(
+        'Descargando cartera de clientes (pág. $pag)…',
+        0.14 + (topeCarteraPropia - 0.14) * fracPag,
+      );
       final r = exigirExito(await api.get('/rutas/chat/mis-clientes', query: {
         'filtro': 'todos',
         'pagina': '$pag',
@@ -994,7 +1011,12 @@ class VisitasOffline {
         final vMap = otrosVendedores[idxV];
         final vid = aInt(vMap['id']);
         final vNom = aTexto(vMap['nombre']);
-        alProgreso?.call('Descargando clientes de $vNom…', idxV + 1, otrosVendedores.length);
+        final totalEq = otrosVendedores.isEmpty ? 1 : otrosVendedores.length;
+        final fracEq = (idxV + 1) / totalEq;
+        emitirProgreso(
+          'Clientes del equipo (${idxV + 1}/${otrosVendedores.length} · $vNom)…',
+          0.36 + 0.36 * fracEq,
+        );
         try {
           final mrV = exigirExito(await api.get('/rutas/chat/mi-ruta', query: {
             'fecha': hoy,
@@ -1087,12 +1109,18 @@ class VisitasOffline {
           preparados++;
         } catch (_) {}
         hechos++;
-        alProgreso?.call('Preparando formularios y facturas vencidas…', hechos, lista.length);
+        final baseForm = esGerenteEquipo ? 0.73 : 0.60;
+        final totalLista = lista.isEmpty ? 1 : lista.length;
+        emitirProgreso(
+          'Formularios y facturas ($hechos/${lista.length})…',
+          baseForm + (1.0 - baseForm) * (hechos / totalLista),
+        );
       }
     }
 
     if (lista.isNotEmpty) {
-      alProgreso?.call('Preparando formularios y facturas vencidas…', 0, lista.length);
+      final baseForm = esGerenteEquipo ? 0.73 : 0.60;
+      emitirProgreso('Formularios y facturas (0/${lista.length})…', baseForm);
       await Future.wait([for (var i = 0; i < 3; i++) worker()]);
     }
     if (cancelado?.call() ?? false) throw const _Cancelado();

@@ -70,6 +70,7 @@ import 'devolucion_factura.dart';
 import 'cobro.dart';
 import 'descuentos_dia.dart';
 import 'deudas_colaboradores_form.dart';
+import 'solicitudes_deuda_form.dart';
 import 'entregas_ghm_hacer.dart';
 import 'comentarios.dart';
 import 'compartir_con.dart';
@@ -80,6 +81,7 @@ import 'info_chat.dart';
 import 'mi_aviso.dart';
 import 'mis_clientes.dart';
 import 'observacion_nueva.dart';
+import 'olvido_marca.dart';
 import 'planificacion.dart';
 import 'planificacion_diaria.dart';
 import 'planificar_rutas.dart';
@@ -1346,6 +1348,13 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
       case 'mi_aviso':
         await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const MiAvisoPantalla()));
         unawaited(_estado.refrescarRecientes());
+      case 'olvido_marca':
+        final repMarca = await abrirOlvidoMarca(
+          context,
+          api: _estado.api,
+          conversacionId: widget.conversacion.id,
+        );
+        if (repMarca != null) _alGuardarHerramienta(repMarca);
       case 'cobro':
         final app = context.read<AppEstado>();
         final c = widget.conversacion;
@@ -1500,6 +1509,14 @@ class _ConversacionPantallaState extends State<ConversacionPantalla> {
         // «Deuda de colaborador» (CxP de colaboradores, 0.9.91): al guardar publica ficha en el grupo CxP de colaboradores.
         final movDeuda = await abrirNuevoMovimientoDeuda(context, api: _estado.api);
         if (movDeuda != null) _alGuardarHerramienta(movDeuda);
+      case 'solicitud_deuda':
+        // «Solicitud de carga de deuda» (1.0.3): solicita cargar una deuda a un colaborador con soporte opcional de hasta 5 fotos.
+        final solDeuda = await abrirNuevaSolicitudDeuda(
+          context,
+          api: _estado.api,
+          conversacionId: widget.conversacion.id,
+        );
+        if (solDeuda != null) _alGuardarHerramienta(solDeuda);
       case 'hacer_entrega':
         // «Hacer entrega» (Entregas GHM, 0.9.94): registra entrega con foto(s) y publica la ficha en el grupo Entregas GHM.
         final entGhm = await abrirHacerEntrega(context, api: _estado.api, conv: widget.conversacion.id);

@@ -23,6 +23,9 @@ class CarroSalida {
         placa = aTexto(j['placa']).trim(),
         detalle = aTexto(j['detalle']).trim(),
         hoy = aInt(j['hoy']),
+        revisionDiariaHoy = j.containsKey('revision_diaria_hoy') && j['revision_diaria_hoy'] != null
+            ? aBool(j['revision_diaria_hoy'])
+            : true,
         ultima = j['ultima'] is Map<String, dynamic>
             ? (
                 hora: aTexto((j['ultima'] as Map<String, dynamic>)['hora']).trim(),
@@ -35,6 +38,9 @@ class CarroSalida {
   final String nombre;
   final String placa;
   final String detalle;
+
+  /// Si ya tiene hecha la revisión diaria de hoy (por defecto `true` si el servidor no lo envía).
+  final bool revisionDiariaHoy;
 
   /// Las salidas de hoy y la última (la de arriba de la lista del servidor).
   int hoy;
@@ -143,8 +149,9 @@ class SalidaVehiculoEstado extends ChangeNotifier {
 
   _Borrador get _b => _borradores.putIfAbsent(carro?.id ?? 0, _Borrador.new);
 
-  /// Abre un carro. True si ya había algo suyo sin enviar.
+  /// Abre un carro. True si ya había algo suyo sin enviar. No deja pasar si falta la revisión diaria de hoy.
   bool elegir(CarroSalida v) {
+    if (!v.revisionDiariaHoy) return false;
     carro = v;
     falta = '';
     _claveEnvio = null;

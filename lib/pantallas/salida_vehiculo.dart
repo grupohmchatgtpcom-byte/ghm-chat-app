@@ -6,7 +6,7 @@ import 'package:image_picker/image_picker.dart' show ImageSource;
 
 import '../api/api.dart';
 import '../estado/salida_vehiculo_estado.dart';
-import '../modelos/fichas.dart' show tonoAzul, tonoGris;
+import '../modelos/fichas.dart' show tonoAmbar, tonoAzul, tonoGris;
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
 import '../ui/checkin_piezas.dart' show BotonObservacionCheckin, CampoObsCheckin, EntraCheckin, VentanaEnvioCheckin, decoracionCheckin, vacioCheckin;
@@ -288,7 +288,9 @@ class _SalidaVehiculoPantallaState extends State<SalidaVehiculoPantalla> {
   Widget _filaCarro(CarroSalida v) {
     final u = v.ultima;
     final salio = u != null;
+    final faltaRevision = !v.revisionDiariaHoy;
     final tono = salio ? tonoAzul : tonoGris;
+    final tonoIcono = faltaRevision ? tonoAmbar : tono;
     final linea = [v.detalle, if (u != null) primerNombreDe(u.por)].where((x) => x.isNotEmpty).join(' · ');
     final chip = u != null ? 'Salió ${u.hora} a ${u.destino}${v.hoy > 1 ? ' · ${v.hoy} salidas hoy' : ''}' : 'Sin salidas hoy';
     return Padding(
@@ -304,10 +306,13 @@ class _SalidaVehiculoPantallaState extends State<SalidaVehiculoPantalla> {
             onTap: () => _elegir(v),
             child: Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(16), border: Border.all(color: _linea)),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: faltaRevision ? tonoAmbar.borde : _linea),
+              ),
               child: Row(
                 children: [
-                  CuadroDeEstado(icono: Icons.directions_car_filled_rounded, tono: tono),
+                  CuadroDeEstado(icono: Icons.directions_car_filled_rounded, tono: tonoIcono),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -324,12 +329,24 @@ class _SalidaVehiculoPantallaState extends State<SalidaVehiculoPantalla> {
                         ),
                         if (linea.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(linea, style: TextStyle(fontSize: 12.5, color: _gris))),
                         const SizedBox(height: 7),
-                        ChipDeEstado(chip, tono, key: ValueKey('sv_chip_${v.id}')),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            if (faltaRevision)
+                              ChipDeEstado(
+                                '⚠ Falta revisión diaria hoy',
+                                tonoAmbar,
+                                key: ValueKey('sv_falta_revision_${v.id}'),
+                              ),
+                            ChipDeEstado(chip, tono, key: ValueKey('sv_chip_${v.id}')),
+                          ],
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 4),
-                  Icon(Icons.chevron_right_rounded, color: _gris),
+                  Icon(faltaRevision ? Icons.lock_outline_rounded : Icons.chevron_right_rounded, color: faltaRevision ? tonoAmbar.letra : _gris),
                 ],
               ),
             ),
@@ -341,6 +358,12 @@ class _SalidaVehiculoPantallaState extends State<SalidaVehiculoPantalla> {
 
   void _elegir(CarroSalida v) {
     if (_e.enviando) return;
+    if (!v.revisionDiariaHoy) {
+      HapticFeedback.mediumImpact();
+      final nombre = v.nombre.isEmpty ? 'este vehículo' : v.nombre;
+      _aviso('Debes hacer la revisión diaria de $nombre antes de marcar su salida.', mal: true);
+      return;
+    }
     HapticFeedback.selectionClick();
     _haciaAtras = false;
     if (_e.elegir(v)) _aviso('Seguimos donde ibas: lo que habías puesto sigue aquí.');

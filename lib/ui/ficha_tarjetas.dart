@@ -54,9 +54,11 @@ import 'ficha_entrega_ghm.dart';
 import 'ficha_inventario.dart';
 import 'ficha_lavado_salida.dart';
 import 'ficha_marketing.dart';
+import 'ficha_olvido_marca.dart';
 import 'ficha_planificacion_diaria.dart';
 import 'ficha_precio_producto.dart';
 import 'ficha_revision_pedido.dart';
+import 'ficha_solicitud_deuda.dart';
 import 'ficha_sugerencia.dart';
 import 'ficha_traslado.dart';
 import 'ficha_venta_pos.dart';
@@ -143,6 +145,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.visita => _Visita(ficha: ficha, c: contexto),
       TipoFicha.observacion => _Observacion(ficha: ficha, c: contexto),
       TipoFicha.avisoAsistencia => _AvisoAsistencia(ficha: ficha, c: contexto),
+      TipoFicha.olvidoMarca => TarjetaOlvidoMarca(ficha: ficha, c: contexto),
       TipoFicha.asistencia => _Asistencia(ficha: ficha, c: contexto),
       TipoFicha.cierreCaja => TarjetaCierreCaja(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.cierreFlujo => TarjetaCierreFlujo(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
@@ -171,6 +174,7 @@ class TarjetaFicha extends StatelessWidget {
       TipoFicha.planificacionDiaria => TarjetaPlanificacionDiaria(ficha: ficha, c: contexto, comentar: _Comentar(ficha: ficha, c: contexto)),
       TipoFicha.despachoRuta => TarjetaDespachoRuta(ficha: ficha, c: contexto),
       TipoFicha.deudaColaborador => TarjetaDeudaColaborador(ficha: ficha, c: contexto),
+      TipoFicha.solicitudDeuda => TarjetaSolicitudDeuda(ficha: ficha, c: contexto),
       TipoFicha.verificacionPagoTienda => TarjetaVerificacionPagoTienda(ficha: ficha, c: contexto),
       TipoFicha.entregaGhm => TarjetaEntregaGhm(ficha: ficha, c: contexto),
       TipoFicha.tramite => _Tramite(ficha: ficha, c: contexto),

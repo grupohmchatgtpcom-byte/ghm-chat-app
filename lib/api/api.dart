@@ -465,7 +465,10 @@ class Api {
     final esHtml = (r.headers['content-type'] ?? '').toLowerCase().startsWith('text/html');
     final sigue = r.statusCode == 206 && yaBajado > 0;
     final salida = parcial.openWrite(mode: sigue ? FileMode.append : FileMode.write);
-    final total = sigue ? yaBajado + (r.contentLength ?? (tamanio - yaBajado)) : (r.contentLength ?? tamanio);
+    final totalStream = sigue
+        ? yaBajado + (r.contentLength ?? (tamanio > yaBajado ? tamanio - yaBajado : 0))
+        : (r.contentLength ?? tamanio);
+    final total = tamanio > 0 && totalStream < tamanio ? tamanio : totalStream;
     var recibidos = sigue ? yaBajado : 0;
     var primero = true;
     try {
@@ -481,9 +484,13 @@ class Api {
         recibidos += trozo.length;
         if (total > 0) alProgreso?.call((recibidos / total).clamp(0.0, 1.0));
       }
+      await salida.flush();
       await salida.close();
     } catch (e) {
       try {
+        if (continuar && e is! ApiError) {
+          await salida.flush();
+        }
         await salida.close();
       } catch (_) {}
       // La página del anti-bots no es parte del archivo: esa sí se tira.

@@ -131,6 +131,7 @@ class MiPanel {
     this.checkinLlavesPorHacer = 0,
     this.checkinSupervisorResumen,
     this.deudasColaboradoresResumen,
+    this.solicitudesDeudaResumen,
     this.verificacionPagosTiendaResumen,
     this.entregasGhmResumen,
     this.vehiculosVencidas = 0,
@@ -189,6 +190,7 @@ class MiPanel {
       checkinLlavesPorHacer: aInt(j['checkin_llaves_por_hacer']),
       checkinSupervisorResumen: j['checkin_supervisor_resumen'] is Map<String, dynamic> ? j['checkin_supervisor_resumen'] as Map<String, dynamic> : null,
       deudasColaboradoresResumen: j['deudas_colaboradores_resumen'] is Map<String, dynamic> ? j['deudas_colaboradores_resumen'] as Map<String, dynamic> : null,
+      solicitudesDeudaResumen: j['solicitudes_deuda_resumen'] is Map<String, dynamic> ? j['solicitudes_deuda_resumen'] as Map<String, dynamic> : null,
       verificacionPagosTiendaResumen: j['verificacion_pagos_tienda_resumen'] is Map<String, dynamic> ? j['verificacion_pagos_tienda_resumen'] as Map<String, dynamic> : null,
       entregasGhmResumen: j['entregas_ghm_resumen'] is Map<String, dynamic> ? j['entregas_ghm_resumen'] as Map<String, dynamic> : null,
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
@@ -270,6 +272,9 @@ class MiPanel {
 
   /// «Deudas de colaboradores» (0.9.94): {con_deuda, total_colaboradores, saldo_pendiente, saldo_pendiente_txt} o null.
   final Map<String, dynamic>? deudasColaboradoresResumen;
+
+  /// «Solicitudes de carga de deuda» (1.0.3): {pendientes, monto_pendiente_usd, monto_pendiente_txt, subtitulo} o null.
+  final Map<String, dynamic>? solicitudesDeudaResumen;
 
   /// «Verificación de pagos de tienda» (0.9.94): {pendientes, pendientes_usd, pendientes_txt, verificados, procesados, total} o null.
   final Map<String, dynamic>? verificacionPagosTiendaResumen;

@@ -3808,7 +3808,7 @@ class _HojaDescargaCatalogoState extends State<_HojaDescargaCatalogo> {
                 ),
                 if (_progreso != null) ...[
                   const SizedBox(height: 8),
-                  LinearProgressIndicator(value: _progreso!.fraccion, minHeight: 6, borderRadius: BorderRadius.circular(4)),
+                  LinearProgressIndicator(value: _progreso!.progresoBarra, minHeight: 6, borderRadius: BorderRadius.circular(4)),
                   const SizedBox(height: 6),
                   Text(_textoProgreso(_progreso!), style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.tinta2)),
                   const SizedBox(height: 8),

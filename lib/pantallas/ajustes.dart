@@ -221,6 +221,19 @@ class _BloqueOfflineState extends State<_BloqueOffline> {
                             style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta),
                           ),
                         ),
+                        if (sync.progreso != null)
+                          Padding(
+                            padding: const EdgeInsets.only(left: 8),
+                            child: Text(
+                              '${(sync.progreso!.clamp(0.0, 1.0) * 100).floor().clamp(0, 99)} %',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: pal.tinta,
+                                fontFeatures: const [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
                         TextButton(
                           onPressed: () => sync.detener(),
                           child: const Text('Detener'),

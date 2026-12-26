@@ -412,8 +412,18 @@ class SincronizadorOffline extends ChangeNotifier {
 
       // 2. Mi panel completo (Pedidos, Proceso + Predespacho, Ventas, Metas, TECNOGHM, Conteos, Vehículos) + Agenda y POS.
       if (rapidoVencido) {
-        _fijarEtapa('Sincronizando Mi panel, proceso, ventas y metas…', 0.18);
-        final futTableros = _precargarPanelYTableros(api, clavesHerr, arranque, abortar);
+        _fijarEtapa('Sincronizando Mi panel, proceso, ventas y metas…', 0.16);
+        final futTableros = _precargarPanelYTableros(
+          api,
+          clavesHerr,
+          arranque,
+          abortar,
+          alAvanzarBloque: (listos, total) {
+            if (abortar() || total <= 0) return;
+            final frac = (listos / total).clamp(0.0, 1.0);
+            _fijarEtapa('Sincronizando tableros de Mi panel ($listos/$total)…', 0.16 + frac * 0.26);
+          },
+        );
         final futAgenda = () async {
           try {
             await AgendaOffline.instancia.sincronizarDesdeServidor(api, uid, local: local);
@@ -494,7 +504,7 @@ class SincronizadorOffline extends ChangeNotifier {
           final fotosIncompletas = locIds.any((id) => resumenesPrevios[id]?.fotosCortadasPorRed == true);
 
           if (catalogoVencido || faltaAlguno) {
-            _fijarEtapa('Descargando almacenes del catálogo…', 0.64);
+            _fijarEtapa('Descargando almacenes del catálogo (0/${locIds.length})…', 0.64);
             final resCat = await CatalogoOffline.instancia.descargarTodos(
               api,
               usuarioId: uid,
@@ -504,11 +514,10 @@ class SincronizadorOffline extends ChangeNotifier {
               cancelador: _canceladorCatalogo,
               alProgreso: (p) {
                 if (abortar()) return;
-                final base = p.totalAlmacenes > 0 ? (p.almacenActual - 1) / p.totalAlmacenes : 0.0;
-                final sub = p.fraccion ?? 0.3;
-                final paso = p.totalAlmacenes > 0 ? sub / p.totalAlmacenes : sub;
-                final nombre = p.nombreAlmacen.isEmpty ? 'catálogo' : p.nombreAlmacen;
-                _fijarEtapa('$nombre: ${p.detalle}', 0.64 + (base + paso) * 0.18);
+                final av = p.progresoBarra;
+                final nombre = p.nombreAlmacen.isEmpty ? 'Catálogo' : p.nombreAlmacen;
+                final prefijo = p.totalAlmacenes > 1 ? 'Almacén ${p.almacenActual}/${p.totalAlmacenes} · ' : '';
+                _fijarEtapa('$prefijo$nombre: ${p.detalle}', 0.64 + av * 0.19);
               },
             );
             almacenesOk = resCat.length;
@@ -520,7 +529,7 @@ class SincronizadorOffline extends ChangeNotifier {
           if (abortar()) return;
 
           if (catalogoVencido || faltaAlguno || fotosIncompletas) {
-            _fijarEtapa('Descargando fotos nuevas del catálogo…', 0.83);
+            _fijarEtapa('Verificando fotos nuevas del catálogo…', 0.84);
             await CatalogoOffline.instancia.descargarFotosDeAlmacenes(
               api,
               usuarioId: uid,
@@ -529,8 +538,12 @@ class SincronizadorOffline extends ChangeNotifier {
               cancelador: _canceladorCatalogo,
               alProgreso: (p) {
                 if (abortar()) return;
-                final sub = p.fraccion ?? 0.0;
-                _fijarEtapa('Fotos del catálogo (${p.actual}/${p.total})', 0.83 + sub * 0.16);
+                final sub = p.progresoBarra;
+                final faltan = (p.total - p.actual).clamp(0, p.total);
+                final sufijo = p.total > 0
+                    ? (faltan > 0 ? ' (${p.actual}/${p.total} · faltan $faltan)' : ' (${p.actual}/${p.total})')
+                    : '';
+                _fijarEtapa('Fotos del catálogo$sufijo', 0.84 + sub * 0.15);
               },
             );
             final actualizados = await CatalogoOffline.instancia.listarResumenes(uid);
@@ -583,7 +596,9 @@ class SincronizadorOffline extends ChangeNotifier {
   }
 
   void _fijarEtapa(String texto, double p) {
-    final acotado = p.clamp(0.0, 1.0);
+    final candidato = p.clamp(0.0, 0.995);
+    final previo = progreso ?? 0.0;
+    final acotado = candidato < previo ? previo : candidato;
     etapaActual = texto;
     progreso = acotado;
     notifyListeners();
@@ -758,8 +773,9 @@ class SincronizadorOffline extends ChangeNotifier {
     Api api,
     Set<String> clavesHerr,
     Arranque arranque,
-    bool Function() abortar,
-  ) async {
+    bool Function() abortar, {
+    void Function(int listos, int total)? alAvanzarBloque,
+  }) async {
     final esAdmin = arranque.admin;
     var count = 0;
     MiPanel? panel;
@@ -1296,7 +1312,17 @@ class SincronizadorOffline extends ChangeNotifier {
       }());
     }
 
-    await Future.wait(bloques);
+    if (bloques.isNotEmpty) {
+      var terminados = 0;
+      final totalBloques = bloques.length;
+      await Future.wait([
+        for (final b in bloques)
+          b.whenComplete(() {
+            terminados++;
+            alAvanzarBloque?.call(terminados, totalBloques);
+          }),
+      ]);
+    }
     return count;
   }
 

@@ -460,7 +460,7 @@ class _BarraDescargaOffline extends StatelessWidget {
         final sync = SincronizadorOffline.instancia;
         if (!sync.descargando) return const SizedBox.shrink();
         final p = sync.progreso;
-        final pct = p == null ? null : (p.clamp(0.0, 1.0) * 100).round();
+        final pct = p == null ? null : (p.clamp(0.0, 1.0) * 100).floor().clamp(0, 99);
         final topPad = MediaQuery.paddingOf(context).top;
         return Material(
           key: const ValueKey('barra_descarga_offline_whatsapp'),

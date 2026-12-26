@@ -37,6 +37,7 @@ class ProgresoDescargaCatalogo {
     this.almacenActual = 1,
     this.totalAlmacenes = 1,
     this.nombreAlmacen = '',
+    this.avanceGlobal,
   });
 
   /// `'inicio' | 'productos' | 'filtros' | 'precios' | 'guardando' | 'fotos'`
@@ -48,7 +49,12 @@ class ProgresoDescargaCatalogo {
   final int totalAlmacenes;
   final String nombreAlmacen;
 
+  /// Avance continuo y monótono (`0.0` a `1.0`) que pondera todas las subfases y almacenes en paralelo.
+  final double? avanceGlobal;
+
   double? get fraccion => total > 0 ? (actual / total).clamp(0.0, 1.0) : null;
+
+  double get progresoBarra => (avanceGlobal ?? fraccion ?? 0.0).clamp(0.0, 1.0);
 }
 
 /// Resumen ligero de un almacén descargado en el teléfono.
@@ -561,7 +567,25 @@ class CatalogoOffline {
     int totalAlmacenes = 1,
   }) async {
     await preparar();
+    var maxAvanceLoc = 0.0;
+    double calcularAvanceFase(String fase, int actual, int total) {
+      final f = total > 0 ? (actual / total).clamp(0.0, 1.0) : 0.0;
+      final datosFrac = switch (fase) {
+        'inicio' => 0.04,
+        'productos' => 0.08 + 0.67 * f,
+        'filtros' => 0.78,
+        'precios' => 0.80 + 0.15 * f,
+        'guardando' => 0.97 + 0.03 * f,
+        _ => 1.0,
+      };
+      if (!incluirFotos) return datosFrac.clamp(0.0, 1.0);
+      if (fase == 'fotos') return (0.45 + 0.55 * f).clamp(0.0, 1.0);
+      return (datosFrac * 0.45).clamp(0.0, 0.45);
+    }
+
     void avisar(String fase, int actual, int total, [String detalle = '', String nombreAlmacen = '']) {
+      final av = calcularAvanceFase(fase, actual, total);
+      if (av > maxAvanceLoc) maxAvanceLoc = av;
       alProgreso?.call(ProgresoDescargaCatalogo(
         fase: fase,
         actual: actual,
@@ -570,6 +594,7 @@ class CatalogoOffline {
         almacenActual: almacenActual,
         totalAlmacenes: totalAlmacenes,
         nombreAlmacen: nombreAlmacen,
+        avanceGlobal: maxAvanceLoc,
       ));
     }
 
@@ -955,23 +980,66 @@ class CatalogoOffline {
     }
     if (unicos.isEmpty) return const [];
     final resultadosPorId = <int, ResumenAlmacenOffline>{};
+    final avancePorAlmacen = <int, double>{for (final id in unicos) id: 0.0};
+    var almacenesTerminados = 0;
+    var maxGlobal = 0.0;
     final conc = max(1, min(maxAlmacenesConcurrentes, unicos.length));
     for (var i = 0; i < unicos.length; i += conc) {
       if (cancelador?.cancelado == true) throw const DescargaCatalogoCancelada();
       final fin = min(i + conc, unicos.length);
       final lote = await Future.wait([
         for (var j = i; j < fin; j++)
-          descargarAlmacen(
-            api,
-            usuarioId: usuarioId,
-            locationId: unicos[j],
-            incluirFotos: incluirFotos,
-            maxFotosConcurrentes: maxFotosConcurrentes,
-            alProgreso: alProgreso,
-            cancelador: cancelador,
-            almacenActual: j + 1,
-            totalAlmacenes: unicos.length,
-          ),
+          () async {
+            final locId = unicos[j];
+            final r = await descargarAlmacen(
+              api,
+              usuarioId: usuarioId,
+              locationId: locId,
+              incluirFotos: incluirFotos,
+              maxFotosConcurrentes: maxFotosConcurrentes,
+              alProgreso: alProgreso == null
+                  ? null
+                  : (p) {
+                      final prev = avancePorAlmacen[locId] ?? 0.0;
+                      final nuevo = p.progresoBarra;
+                      if (nuevo > prev) avancePorAlmacen[locId] = nuevo;
+                      final suma = avancePorAlmacen.values.fold<double>(0.0, (a, b) => a + b);
+                      final global = (suma / unicos.length).clamp(0.0, 1.0);
+                      if (global > maxGlobal) maxGlobal = global;
+                      alProgreso(ProgresoDescargaCatalogo(
+                        fase: p.fase,
+                        actual: p.actual,
+                        total: p.total,
+                        detalle: p.detalle,
+                        almacenActual: min(unicos.length, almacenesTerminados + 1),
+                        totalAlmacenes: unicos.length,
+                        nombreAlmacen: p.nombreAlmacen,
+                        avanceGlobal: maxGlobal,
+                      ));
+                    },
+              cancelador: cancelador,
+              almacenActual: j + 1,
+              totalAlmacenes: unicos.length,
+            );
+            avancePorAlmacen[locId] = 1.0;
+            almacenesTerminados++;
+            if (alProgreso != null) {
+              final suma = avancePorAlmacen.values.fold<double>(0.0, (a, b) => a + b);
+              final global = (suma / unicos.length).clamp(0.0, 1.0);
+              if (global > maxGlobal) maxGlobal = global;
+              alProgreso(ProgresoDescargaCatalogo(
+                fase: 'guardando',
+                actual: almacenesTerminados,
+                total: unicos.length,
+                detalle: 'Almacén guardado ($almacenesTerminados/${unicos.length})',
+                almacenActual: min(unicos.length, almacenesTerminados),
+                totalAlmacenes: unicos.length,
+                nombreAlmacen: r.nombre,
+                avanceGlobal: maxGlobal,
+              ));
+            }
+            return r;
+          }(),
       ]);
       for (final r in lote) {
         resultadosPorId[r.locationId] = r;
@@ -1025,27 +1093,28 @@ class CatalogoOffline {
     if (urlsGlobales.isEmpty) return;
 
     final pendientes = <String>[];
-    var yaEnDisco = 0;
     for (final u in urlsGlobales) {
-      if (_fotosExistentes.contains(_nombreArchivoFoto(u))) {
-        yaEnDisco++;
-      } else {
+      if (!_fotosExistentes.contains(_nombreArchivoFoto(u))) {
         pendientes.add(u);
       }
     }
 
-    var procesadas = yaEnDisco;
+    var nuevasProcesadas = 0;
     var cortadasPorRed = false;
+    final totalReportar = pendientes.isNotEmpty ? pendientes.length : urlsGlobales.length;
 
     void avisarFotos() {
+      final act = pendientes.isNotEmpty ? min(nuevasProcesadas, pendientes.length) : urlsGlobales.length;
+      final av = totalReportar > 0 ? (act / totalReportar).clamp(0.0, 1.0) : 1.0;
       alProgreso?.call(ProgresoDescargaCatalogo(
         fase: 'fotos',
-        actual: min(procesadas, urlsGlobales.length),
-        total: urlsGlobales.length,
+        actual: act,
+        total: totalReportar,
         detalle: 'Descargando fotos…',
         almacenActual: unicos.length,
         totalAlmacenes: unicos.length,
         nombreAlmacen: unicos.length == 1 ? (indice[unicos.first]?.nombre ?? 'catálogo') : 'catálogo',
+        avanceGlobal: av,
       ));
     }
 
@@ -1073,7 +1142,7 @@ class CatalogoOffline {
           } catch (_) {
             // Ignorar 404/errores puntuales de una imagen para seguir con el resto.
           } finally {
-            procesadas++;
+            nuevasProcesadas++;
             avisarFotos();
           }
         }
@@ -1103,6 +1172,7 @@ class CatalogoOffline {
         labelDetal: prev.labelDetal,
         labelMayor: prev.labelMayor,
         fotosCortadasPorRed: cortadasPorRed || cancelador?.cancelado == true,
+        servidorTs: prev.servidorTs,
       );
       cambioIndice = true;
     }
