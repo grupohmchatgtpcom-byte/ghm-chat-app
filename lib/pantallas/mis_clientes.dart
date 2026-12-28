@@ -24,6 +24,7 @@ import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
+import '../ui/ficha_credito_cliente.dart';
 import '../ui/ficha_tarjetas.dart' show compartirPdf, porcentajeVe;
 import '../ui/historia_factura.dart';
 import '../ui/tema.dart';
@@ -1833,9 +1834,11 @@ Future<void> abrirFichaCliente(
   int cliente, {
   int conv = 0,
   bool abrirExpediente = false,
+  bool abrirFichaCredito = false,
   Map<String, dynamic>? clienteRespaldo,
   VoidCallback? alVisitar,
   void Function(Map<String, dynamic> estado)? alCambiarExpediente,
+  void Function(Map<String, dynamic> estado)? alCambiarFichaCredito,
 }) {
   return Navigator.of(context).push(MaterialPageRoute<void>(
     builder: (_) => FichaClientePantalla(
@@ -1843,15 +1846,17 @@ Future<void> abrirFichaCliente(
       cliente: cliente,
       conv: conv,
       abrirExpediente: abrirExpediente,
+      abrirFichaCredito: abrirFichaCredito,
       clienteRespaldo: clienteRespaldo,
       alVisitar: alVisitar,
       alCambiarExpediente: alCambiarExpediente,
+      alCambiarFichaCredito: alCambiarFichaCredito,
     ),
   ));
 }
 
-/// La ficha de un cliente de la cartera (`chatFichaCliente`): el resumen, el expediente (PDFs + 5 fotos del local), la
-/// cuenta, las visitas y el material POP.
+/// La ficha de un cliente de la cartera (`chatFichaCliente`): el resumen, el expediente (PDFs + 5 fotos del local),
+/// la ficha de crédito, la cuenta, las visitas y el material POP.
 class FichaClientePantalla extends StatefulWidget {
   const FichaClientePantalla({
     super.key,
@@ -1859,22 +1864,30 @@ class FichaClientePantalla extends StatefulWidget {
     required this.cliente,
     this.conv = 0,
     this.abrirExpediente = false,
+    this.abrirFichaCredito = false,
     this.clienteRespaldo,
     this.alVisitar,
     this.alCambiarExpediente,
+    this.alCambiarFichaCredito,
     this.elegirArchivo,
+    this.alExportarPdfFicha,
   });
 
   final Api api;
   final int cliente;
   final int conv;
   final bool abrirExpediente;
+  final bool abrirFichaCredito;
   final Map<String, dynamic>? clienteRespaldo;
   final VoidCallback? alVisitar;
   final void Function(Map<String, dynamic> estado)? alCambiarExpediente;
+  final void Function(Map<String, dynamic> estado)? alCambiarFichaCredito;
 
   /// Hook opcional para pruebas: devuelve el archivo elegido para [slot] (`esPdf` = true para PDF, false para foto).
   final Future<({File archivo, String nombre})?> Function(String slot, bool esPdf)? elegirArchivo;
+
+  /// Hook opcional para pruebas: recibe los bytes y el nombre del PDF exportado desde la pestaña de ficha de crédito.
+  final Future<void> Function(Uint8List bytes, String nombreArchivo, bool compartir)? alExportarPdfFicha;
 
   @override
   State<FichaClientePantalla> createState() => _FichaClientePantallaState();
@@ -1930,6 +1943,26 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
     if (!mounted || _f == null) return;
     setState(() => _f = {..._f!, 'expediente': estado});
     widget.alCambiarExpediente?.call(estado);
+  }
+
+  void _aplicarFichaCredito({
+    required Map<String, dynamic> estado,
+    required Map<String, dynamic> ficha,
+    Map<String, dynamic>? credito,
+  }) {
+    if (!mounted || _f == null) return;
+    final actualizado = <String, dynamic>{
+      ..._f!,
+      'ficha_estado': estado,
+      'ficha_credito': ficha,
+      'ficha_credito_aprobado': credito,
+    };
+    setState(() => _f = actualizado);
+    final cache = widget.api.cacheOffline;
+    if (cache != null) {
+      unawaited(cache.guardar('/rutas/chat/ficha/${widget.cliente}', null, actualizado));
+    }
+    widget.alCambiarFichaCredito?.call(estado);
   }
 
   Future<({File archivo, String nombre})?> _elegirPdf() async {
@@ -2055,10 +2088,23 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
     final exp = aMapa(f?['expediente']);
     final expTotal = aInt(exp['obligatorios_total']) > 0 ? aInt(exp['obligatorios_total']) : 7;
     final expListos = aInt(exp['obligatorios_listos']);
+
+    final conFicha = aBool(f?['ficha_disponible']);
+    final fcEst = aMapa(f?['ficha_estado']);
+    final fcTotal = aInt(fcEst['total']) > 0 ? aInt(fcEst['total']) : 9;
+    final fcLlenos = aInt(fcEst['llenos']);
+
+    final idxExpediente = conExpediente ? 1 : -1;
+    final idxFicha = conFicha ? (conExpediente ? 2 : 1) : -1;
+    final totalTabs = 4 + (conExpediente ? 1 : 0) + (conFicha ? 1 : 0);
+    final tabInicial = (conFicha && widget.abrirFichaCredito && idxFicha >= 0)
+        ? idxFicha
+        : ((conExpediente && widget.abrirExpediente && idxExpediente >= 0) ? idxExpediente : 0);
+
     return DefaultTabController(
-      key: ValueKey('fic_tabs_${conExpediente ? 5 : 4}'),
-      length: conExpediente ? 5 : 4,
-      initialIndex: conExpediente && widget.abrirExpediente ? 1 : 0,
+      key: ValueKey('fic_tabs_${conExpediente}_$conFicha'),
+      length: totalTabs,
+      initialIndex: tabInicial,
       child: Builder(
         builder: (tabContext) => Scaffold(
           backgroundColor: pal.pantalla(pal.superficie),
@@ -2075,6 +2121,7 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
               tabs: [
                 const Tab(text: '📋 Resumen'),
                 if (conExpediente) Tab(text: '📄 Expediente ($expListos/$expTotal)'),
+                if (conFicha) Tab(text: '📝 Ficha ($fcLlenos/$fcTotal)'),
                 const Tab(text: '💰 Cuenta'),
                 const Tab(text: '🗺️ Visitas'),
                 const Tab(text: '📣 POP'),
@@ -2087,6 +2134,14 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
                   children: [
                     _resumen(f, tabContext),
                     if (conExpediente) _expediente(f),
+                    if (conFicha)
+                      FichaCreditoClienteTab(
+                        api: widget.api,
+                        clienteId: widget.cliente,
+                        datosFicha: f,
+                        alActualizar: _aplicarFichaCredito,
+                        alExportarPdf: widget.alExportarPdfFicha,
+                      ),
                     _cuenta(f),
                     _HistorialVisitas(api: widget.api, cliente: widget.cliente),
                     _pop(f),
@@ -2108,12 +2163,29 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
       for (final x in (exp['faltan'] is List ? exp['faltan'] as List : const []))
         if (aTexto(x).isNotEmpty) aTexto(x),
     ];
+
+    final conFicha = aBool(f['ficha_disponible']);
+    final fcEst = aMapa(f['ficha_estado']);
+    final fcTotal = aInt(fcEst['total']) > 0 ? aInt(fcEst['total']) : 9;
+    final fcLlenos = aInt(fcEst['llenos']);
+    final fcExiste = aBool(fcEst['existe']);
+    final fcCompleta = aBool(fcEst['completa']) || (fcExiste && fcLlenos >= fcTotal);
+    final fcPuedeLlenar = aBool(f['ficha_puede_llenar']);
+    final fcFaltan = [
+      for (final x in (fcEst['faltan'] is List ? fcEst['faltan'] as List : const []))
+        if (aTexto(x).isNotEmpty) aTexto(x),
+    ];
+    final credAprob = f['ficha_credito_aprobado'] is Map && (f['ficha_credito_aprobado'] as Map).isNotEmpty
+        ? aMapa(f['ficha_credito_aprobado'])
+        : null;
+    final idxFicha = conExpediente ? 2 : 1;
+
     final moneda = aTexto(f['moneda']).isEmpty ? '\$' : aTexto(f['moneda']);
     final deuda = aNum(f['deuda']);
     final dias = f['dias_sin_visitar'];
     final tel = aTexto(c['telefono']);
     final wa = whatsappDe(tel);
-    // Las filas de la web (`panelResumen`): avisa cuando faltan RIF, teléfono, dirección o expediente.
+    // Las filas de la web (`panelResumen`): avisa cuando faltan RIF, teléfono, dirección, expediente o ficha de crédito.
     final filas = <(String, String, Color?)>[
       if (aTexto(c['contacto']).isNotEmpty) ('Cliente', aTexto(c['contacto']), null),
       aTexto(c['rif']).isNotEmpty ? ('RIF', aTexto(c['rif']), null) : ('RIF', '⚠️ Falta cargar RIF / Cédula', pal.oscuro(_ambar)),
@@ -2127,6 +2199,14 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
             : expListos == 0
                 ? ('Expediente', '⚠️ Sin documentos ni fotos (0/$expTotal)', pal.oscuro(_rojo))
                 : ('Expediente', '⚠️ Incompleto ($expListos/$expTotal)${expFaltan.isEmpty ? '' : ' · faltan: ${expFaltan.join(', ')}'}', pal.oscuro(_ambar)),
+      if (conFicha)
+        fcCompleta
+            ? ('Ficha de crédito', '✅ Completa ($fcLlenos/$fcTotal)', pal.oscuro(_verde))
+            : !fcExiste
+                ? ('Ficha de crédito', '⚠️ Sin llenar (0/$fcTotal)', pal.oscuro(_rojo))
+                : ('Ficha de crédito', '⚠️ Incompleta ($fcLlenos/$fcTotal)${fcFaltan.isEmpty ? '' : ' · faltan: ${fcFaltan.join(', ')}'}', pal.oscuro(_ambar)),
+      if (conFicha && credAprob != null)
+        ('Crédito aprobado', '✅ ${aInt(credAprob['dias'])} días · ${usd(aNum(credAprob['monto']))}', pal.oscuro(_verde)),
       aTexto(f['ultima_visita']).isEmpty
           ? ('Última visita', 'Nunca visitado', pal.gris)
           : (
@@ -2168,6 +2248,19 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
                       onPressed: () => DefaultTabController.of(tabContext).animateTo(1),
                       style: FilledButton.styleFrom(backgroundColor: _ambar),
                       child: Text('📄 Subir docs/fotos ($expListos/$expTotal)'),
+                    ),
+            if (conFicha)
+              (fcCompleta || !fcPuedeLlenar)
+                  ? OutlinedButton(
+                      key: const ValueKey('mc_ir_ficha_credito'),
+                      onPressed: () => DefaultTabController.of(tabContext).animateTo(idxFicha),
+                      child: Text('📝 Ver ficha ($fcLlenos/$fcTotal)'),
+                    )
+                  : FilledButton(
+                      key: const ValueKey('mc_ir_ficha_credito'),
+                      onPressed: () => DefaultTabController.of(tabContext).animateTo(idxFicha),
+                      style: FilledButton.styleFrom(backgroundColor: _ambar),
+                      child: Text('📝 Llenar ficha ($fcLlenos/$fcTotal)'),
                     ),
             if (tel.isNotEmpty) OutlinedButton(onPressed: () => abrirEnlace(context, 'tel:$tel'), child: const Text('📞 Llamar')),
             if (wa != null) OutlinedButton(onPressed: () => abrirEnlace(context, 'https://wa.me/$wa'), child: const Text('✆ WhatsApp')),

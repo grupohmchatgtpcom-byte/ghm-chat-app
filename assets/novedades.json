@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.0.4",
+    "build": 130,
+    "fecha": "2026-12-28",
+    "novedades": [
+      {
+        "emoji": "📝",
+        "titulo": "Ficha de crédito nativa en Clientes y exportación en PDF",
+        "texto": "Completa y consulta la ficha de crédito del cliente junto a su Expediente con medidor de avance en vivo, aprobación de Dirección y exportación o impresión directa de la planilla oficial en PDF."
+      }
+    ]
+  },
+  {
     "version": "1.0.3",
     "build": 129,
     "fecha": "2026-12-26",
