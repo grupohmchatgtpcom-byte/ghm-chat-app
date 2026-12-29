@@ -469,6 +469,7 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
   final _verificado = <int, bool>{};
   final _motivoCtrl = TextEditingController();
   final _notasCtrl = TextEditingController();
+  final _motivoSacarRutaCtrl = TextEditingController();
   final _fotosFactura = <File>[];
   final _fotosProd = <File>[];
 
@@ -482,6 +483,7 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
   void dispose() {
     _motivoCtrl.dispose();
     _notasCtrl.dispose();
+    _motivoSacarRutaCtrl.dispose();
     super.dispose();
   }
 
@@ -548,10 +550,31 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
     }
   }
 
+  Future<void> _sacarDeRuta(Map<String, dynamic> rutaActiva) async {
+    if (_ocupado) return;
+    setState(() => _ocupado = true);
+    try {
+      final r = exigirExito(await widget.api.post(
+        '/mi-panel/rutas/paradas/${aInt(rutaActiva['parada'])}/quitar',
+        {'motivo': _motivoSacarRutaCtrl.text.trim()},
+      ));
+      if (!mounted) return;
+      _motivoSacarRutaCtrl.clear();
+      _aviso(txt(r, 'msg').isEmpty ? 'Devuelto a Verificación.' : txt(r, 'msg'));
+      await _cargar();
+      widget.alCambiar?.call();
+    } on ApiError catch (e) {
+      _aviso(e.sinRed ? '${e.avisoCorto}: no se guardó.' : e.mensaje, mal: true);
+    } finally {
+      if (mounted) setState(() => _ocupado = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final d = _d;
     final puede = aMapa(d?['puede']);
+    final rutaActiva = aMapa(d?['ruta_activa']);
     final lineas = aListaDeMapas(d?['lineas']);
     final hist = aListaDeMapas(d?['historial']);
     final fotosMapa = aMapa(d?['fotos']);
@@ -800,6 +823,56 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
                     child: const Text('Confirmar predespacho'),
                   ),
                   const SizedBox(height: 12),
+                ],
+                if (aBool(puede['sacar_de_ruta']) && rutaActiva.isNotEmpty) ...[
+                  Container(
+                    key: const ValueKey('tp_bloque_sacar_ruta'),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(13),
+                    decoration: BoxDecoration(
+                      color: pal.claro(const Color(0xFFFEF2F2)),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: pal.claro(const Color(0xFFFECACA))),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          '🚚 En ruta (${txt(rutaActiva, 'nombre')}) con ${txt(rutaActiva, 'chofer').isNotEmpty ? txt(rutaActiva, 'chofer') : txt(d, 'chofer')}',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF991B1B))),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Si necesitas devolverla al almacén o cambiar su ruta, sácala primero a Verificación › Por asignar.',
+                          style: TextStyle(fontSize: 12, color: pal.tinta2, height: 1.35),
+                        ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          key: const ValueKey('tp_motivo_sacar_ruta'),
+                          controller: _motivoSacarRutaCtrl,
+                          enabled: !_ocupado,
+                          decoration: InputDecoration(
+                            labelText: 'Motivo para devolver a Verificación (opcional)',
+                            isDense: true,
+                            filled: true,
+                            fillColor: pal.tarjeta,
+                            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        FilledButton(
+                          key: const ValueKey('tp_sacar_de_ruta'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFB91C1C),
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(46),
+                          ),
+                          onPressed: _ocupado ? null : () => _sacarDeRuta(rutaActiva),
+                          child: const Text('↩️ Devolver de la ruta a Verificación', style: TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
                 if (aBool(puede['verificar'])) ...[
                   TextField(

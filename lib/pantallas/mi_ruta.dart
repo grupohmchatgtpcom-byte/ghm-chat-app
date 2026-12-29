@@ -36,8 +36,22 @@ const _ambar = Color(0xFFB45309);
 const subtituloRostroCarga =
     'Mira de frente a la cámara, sin gorra ni lentes oscuros, y quédate quieto unos segundos para registrar quién está cargando.';
 
-/// Lo que se puede decir de una entrega que no se pudo hacer. «Otro motivo» pide contarlo.
-const motivosDeNoEntrega = ['Dirección equivocada', 'No quiso recibirlo', 'Producto no coincide con factura', 'Otro motivo'];
+/// Lo que se puede decir de una entrega en calle que no se pudo hacer. «Otro motivo» pide contarlo.
+const motivosDeNoEntrega = [
+  'Dirección equivocada',
+  'No quiso recibirlo',
+  'Producto no coincide con factura',
+  'Solicitado por Verificación',
+  'Otro motivo',
+];
+
+/// Motivos cuando el chofer devuelve antes de salir a entregar (`aceptada` / `cargada`).
+const motivosDeNoEntregaAlmacen = [
+  'Producto no coincide con factura',
+  'Mercancía incompleta o dañada',
+  'Solicitado por Verificación / Almacén',
+  'Otro motivo',
+];
 
 bool paradaPendiente(Map<String, dynamic> p) => txt(p, 'estado') == 'pendiente';
 bool paradaConDevolucion(Map<String, dynamic> p) => aMapa(p['devolucion']).isNotEmpty;
@@ -510,6 +524,7 @@ class _MiRutaPantallaState extends State<MiRutaPantalla> with WidgetsBindingObse
               enAlmacen: enAlmacen,
               enCargada: enCargada,
               mia: _mia,
+              arma: aBool((_rutaEfectiva ?? _r)?['arma']),
               carro: _carro,
               borrador: borrador,
             ),
@@ -1495,6 +1510,7 @@ class ParadaPantalla extends StatefulWidget {
     required this.enAlmacen,
     this.enCargada = false,
     required this.mia,
+    this.arma = false,
     required this.carro,
     required this.borrador,
   });
@@ -1515,6 +1531,9 @@ class ParadaPantalla extends StatefulWidget {
 
   /// La lleva quien mira: solo él navega.
   final bool mia;
+
+  /// Quien mira tiene permiso de armar/verificar rutas (coordinación).
+  final bool arma;
 
   /// Por dónde va, al abrir.
   final Map<String, dynamic>? carro;
@@ -1637,6 +1656,29 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
       exigirExito(await widget.api.post('/mi-panel/rutas/paradas/${aInt(_p['id'])}/devuelta'));
       if (!mounted) return;
       avisoCorto(context, 'Devuelta.');
+      Navigator.of(context).pop(true);
+    } on ApiError catch (e) {
+      if (!mounted) return;
+      setState(() => _ocupado = false);
+      avisoCorto(context, _textoDelError(e), mal: true);
+    }
+  }
+
+  Future<void> _sacarDeRutaCoordinacion() async {
+    if (_ocupado) return;
+    final motivo = await pedirMotivoDevolverVerificacion(
+      context,
+      folio: numeroDeParada(_p),
+      chofer: txt(widget.ruta, 'chofer'),
+      rutaNombre: nombreDeRuta(widget.ruta),
+      esTraslado: paradaDeTraslado(_p),
+    );
+    if (motivo == null || !mounted) return;
+    setState(() => _ocupado = true);
+    try {
+      final r = exigirExito(await widget.api.post('/mi-panel/rutas/paradas/${aInt(_p['id'])}/quitar', {'motivo': motivo}));
+      if (!mounted) return;
+      avisoCorto(context, txt(r, 'msg').isEmpty ? 'Devuelto a verificación.' : txt(r, 'msg'));
       Navigator.of(context).pop(true);
     } on ApiError catch (e) {
       if (!mounted) return;
@@ -1787,7 +1829,12 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
               ),
             ),
     ];
-    final pie = _hecha || _navegando ? null : (widget.puedeActuar || ((widget.enAlmacen || widget.enCargada) && widget.mia && _dev) ? _pie() : null);
+    final choferPuedeDevolverCargada = widget.mia && (widget.enCargada || (widget.enAlmacen && aBool(p['cargada']))) && !_dev;
+    final coordPuedeSacar = !widget.mia && widget.arma && !_hecha && txt(widget.ruta, 'estado') != 'terminada';
+    final mostrarPie = !_hecha &&
+        !_navegando &&
+        (widget.puedeActuar || ((widget.enAlmacen || widget.enCargada) && widget.mia && _dev) || choferPuedeDevolverCargada || coordPuedeSacar);
+    final pie = mostrarPie ? _pie() : null;
     final titulo = 'Parada ${widget.turno} de ${widget.total}';
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
@@ -1834,10 +1881,60 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
   }
 
   Widget _pie() {
-    if (_dev) {
+    if (widget.mia && _dev) {
       final texto = widget.enAlmacen ? 'No lo cargué' : 'Ya lo devolví';
       return _Pie(child: _BotonGrande(clave: 'mr_devuelto', texto: _ocupado ? 'Enviando…' : texto, color: _rojo, alTocar: _ocupado ? null : _devuelto));
     }
+    if (!widget.mia && widget.arma && !_hecha && txt(widget.ruta, 'estado') != 'terminada') {
+      return _Pie(
+        child: OutlinedButton(
+          key: const ValueKey('mr_sacar_verif'),
+          onPressed: _ocupado ? null : _sacarDeRutaCoordinacion,
+          style: OutlinedButton.styleFrom(
+            backgroundColor: pal.claro(const Color(0xFFFEF2F2)),
+            foregroundColor: pal.oscuro(_rojo),
+            side: const BorderSide(color: Color(0xFFFCA5A5)),
+            minimumSize: const Size.fromHeight(52),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          child: Text(
+            _ocupado ? 'Devolviendo…' : '↩ Devolver a verificación',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+        ),
+      );
+    }
+    if (widget.mia && !widget.puedeActuar) {
+      return _Pie(
+        child: OutlinedButton(
+          key: const ValueKey('mr_no'),
+          onPressed: _ocupado
+              ? null
+              : () => _ir(NoEntregadaPantalla(
+                    api: widget.api,
+                    parada: _p,
+                    borrador: widget.borrador,
+                    rutaId: aInt(widget.ruta['id']),
+                    enCalle: false,
+                  )),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: pal.oscuro(_rojo),
+            side: const BorderSide(color: Color(0xFFFCA5A5)),
+            minimumSize: const Size.fromHeight(52),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          child: const Text(
+            '↩ Devolver a verificación',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+          ),
+        ),
+      );
+    }
+    final esTraslado = paradaDeTraslado(_p);
     return _Pie(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1870,10 +1967,10 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
               ),
               const SizedBox(width: 8),
               Expanded(
-                flex: 2,
+                flex: esTraslado ? 3 : 2,
                 child: OutlinedButton(
                   key: const ValueKey('mr_no'),
-                  onPressed: () => _ir(NoEntregadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador, rutaId: aInt(widget.ruta['id']))),
+                  onPressed: () => _ir(NoEntregadaPantalla(api: widget.api, parada: _p, borrador: widget.borrador, rutaId: aInt(widget.ruta['id']), enCalle: true)),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: pal.oscuro(_rojo),
                     side: const BorderSide(color: Color(0xFFFCA5A5)),
@@ -1881,7 +1978,12 @@ class _ParadaPantallaState extends State<ParadaPantalla> {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
-                  child: const Text('Otro problema', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800)),
+                  child: Text(
+                    esTraslado ? '↩ Devolver a verificación' : 'Otro problema',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                  ),
                 ),
               ),
             ],
@@ -2367,9 +2469,38 @@ class _RecibirPedidoPantallaState extends State<RecibirPedidoPantalla> {
       bottomNavigationBar: _Pie(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (_ocupado) Padding(padding: const EdgeInsets.only(bottom: 8), child: LinearProgressIndicator(value: _progreso)),
             _BotonGrande(clave: 'mr_recibido', texto: _ocupado ? 'Enviando…' : 'Marcar recibido', color: _verde, alTocar: _ocupado ? null : _recibir),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const ValueKey('mr_devolver_carga'),
+              onPressed: _ocupado
+                  ? null
+                  : () async {
+                      final nav = Navigator.of(context);
+                      final hecho = await nav.push<bool>(
+                        MaterialPageRoute<bool>(
+                          builder: (_) => NoEntregadaPantalla(
+                            api: widget.api,
+                            parada: widget.parada,
+                            borrador: widget.borrador,
+                            rutaId: _rutaId,
+                            enCalle: false,
+                          ),
+                        ),
+                      );
+                      if (mounted && (hecho ?? false)) nav.pop(true);
+                    },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: pal.oscuro(_rojo),
+                side: const BorderSide(color: Color(0xFFFCA5A5)),
+                minimumSize: const Size.fromHeight(48),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              ),
+              child: const Text('↩ Devolver a verificación', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+            ),
           ],
         ),
       ),
@@ -2780,7 +2911,7 @@ class _PosponerParadaPantallaState extends State<PosponerParadaPantalla> {
   }
 }
 
-/// No se pudo entregar: qué pasó y una foto. El pedido vuelve a coordinación para otra ruta.
+/// No se pudo entregar o se devuelve desde almacén/carga: vuelve a Verificación › Por asignar.
 class NoEntregadaPantalla extends StatefulWidget {
   const NoEntregadaPantalla({
     super.key,
@@ -2788,12 +2919,14 @@ class NoEntregadaPantalla extends StatefulWidget {
     required this.parada,
     required this.borrador,
     this.rutaId = 0,
+    this.enCalle = true,
   });
 
   final Api api;
   final Map<String, dynamic> parada;
   final BorradorDeParada borrador;
   final int rutaId;
+  final bool enCalle;
 
   @override
   State<NoEntregadaPantalla> createState() => _NoEntregadaPantallaState();
@@ -2804,12 +2937,14 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
   bool _ocupado = false;
 
   BorradorDeParada get _b => widget.borrador;
-  bool get _esOtro => _b.motivo == motivosDeNoEntrega.last;
+  List<String> get _motivos => widget.enCalle ? motivosDeNoEntrega : motivosDeNoEntregaAlmacen;
+  bool get _esOtro => _b.motivo == _motivos.last;
+  bool get _esTraslado => paradaDeTraslado(widget.parada);
 
   @override
   void initState() {
     super.initState();
-    if (!motivosDeNoEntrega.contains(_b.motivo)) {
+    if (!_motivos.contains(_b.motivo)) {
       _b.motivo = '';
     }
   }
@@ -2827,32 +2962,45 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
       avisoCorto(context, _esOtro ? 'Cuenta qué pasó.' : 'Elige qué pasó.', mal: true);
       return;
     }
-    if (_b.fotoMotivo.isEmpty) {
+    if (widget.enCalle && _b.fotoMotivo.isEmpty) {
       avisoCorto(context, 'Falta la foto de lo que pasó: es obligatoria.', mal: true);
       return;
     }
     final uid = _uidDeContextoRuta(context);
     final localCtx = _localDeContextoRuta(context);
+    final paradaId = aInt(widget.parada['id']);
     setState(() => _ocupado = true);
     try {
-      exigirExito(await widget.api.enviarConArchivos(
-        '/mi-panel/rutas/paradas/${aInt(widget.parada['id'])}/no-entregada',
-        campos: {'motivo': motivo},
-        archivos: [(campo: 'foto', archivo: _b.fotoMotivo.first, nombre: 'foto.jpg', tipo: null)],
-      ));
+      final Map<String, dynamic> r;
+      if (_b.fotoMotivo.isEmpty) {
+        r = exigirExito(await widget.api.post(
+          '/mi-panel/rutas/paradas/$paradaId/no-entregada',
+          {'motivo': motivo},
+        ));
+      } else {
+        r = exigirExito(await widget.api.enviarConArchivos(
+          '/mi-panel/rutas/paradas/$paradaId/no-entregada',
+          campos: {'motivo': motivo},
+          archivos: [(campo: 'foto', archivo: _b.fotoMotivo.first, nombre: 'foto.jpg', tipo: null)],
+        ));
+      }
       if (!mounted) return;
-      avisoCorto(context, 'Coordinación ya lo sabe.');
+      avisoCorto(
+        context,
+        txt(r, 'msg').isNotEmpty ? txt(r, 'msg') : (_esTraslado ? 'Devuelta a verificación.' : 'Coordinación ya lo sabe.'),
+      );
       Navigator.of(context).pop(true);
     } on ApiError catch (e) {
       if (e.sinRed) {
         if (uid > 0) {
-          final paradaId = aInt(widget.parada['id']);
-          final copiadas = await ColaEntregasRutaOffline.instancia.copiarFotos(
-            uid,
-            paradaId: paradaId,
-            prefijo: 'no_entregada',
-            archivos: [_b.fotoMotivo.first],
-          );
+          final copiadas = _b.fotoMotivo.isEmpty
+              ? const <String>[]
+              : await ColaEntregasRutaOffline.instancia.copiarFotos(
+                  uid,
+                  paradaId: paradaId,
+                  prefijo: 'no_entregada',
+                  archivos: [_b.fotoMotivo.first],
+                );
           final pos = RastreoDeRuta.instancia.posicion.value;
           final ahora = HoraServidor.ahora();
           await ColaEntregasRutaOffline.instancia.encolar(
@@ -2861,7 +3009,7 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
               rutaId: widget.rutaId > 0 ? widget.rutaId : aInt(widget.parada['ruta_id']),
               paradaId: paradaId,
               pedidoId: aInt(widget.parada['pedido']),
-              esTraslado: paradaDeTraslado(widget.parada),
+              esTraslado: _esTraslado,
               cliente: txt(widget.parada, 'cliente'),
               documento: numeroDeParada(widget.parada),
               accion: 'no_entregada',
@@ -2889,70 +3037,92 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
 
   @override
   Widget build(BuildContext context) {
+    final tituloBarra = _esTraslado ? 'Devolver a verificación' : 'Devolver a coordinación';
+    final textoBoton = _ocupado
+        ? 'Enviando…'
+        : (_esTraslado ? '↩ Devolver transferencia a verificación' : '↩ Devolver pedido a coordinación');
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
-      appBar: AppBar(title: const Text('No se pudo entregar'), backgroundColor: pal.pantalla(pal.superficie)),
+      appBar: AppBar(title: Text(tituloBarra), backgroundColor: pal.pantalla(pal.superficie)),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 20),
         children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Material(
-              color: pal.claro(const Color(0xFFFFFBEB)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(14),
-                side: BorderSide(color: pal.claro(const Color(0xFFFCD34D))),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                key: const ValueKey('mr_atajo_posponer'),
-                onTap: _ocupado
-                    ? null
-                    : () async {
-                        final nav = Navigator.of(context);
-                        final hecho = await nav.push<bool>(
-                          MaterialPageRoute<bool>(
-                            builder: (_) => PosponerParadaPantalla(
-                              api: widget.api,
-                              parada: widget.parada,
-                              borrador: widget.borrador,
-                              rutaId: widget.rutaId,
+          if (widget.enCalle)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Material(
+                color: pal.claro(const Color(0xFFFFFBEB)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: pal.claro(const Color(0xFFFCD34D))),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: const ValueKey('mr_atajo_posponer'),
+                  onTap: _ocupado
+                      ? null
+                      : () async {
+                          final nav = Navigator.of(context);
+                          final hecho = await nav.push<bool>(
+                            MaterialPageRoute<bool>(
+                              builder: (_) => PosponerParadaPantalla(
+                                api: widget.api,
+                                parada: widget.parada,
+                                borrador: widget.borrador,
+                                rutaId: widget.rutaId,
+                              ),
                             ),
-                          ),
-                        );
-                        if (mounted && (hecho ?? false)) nav.pop(true);
-                      },
-                child: Padding(
-                  padding: const EdgeInsets.all(13),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '🔒 ¿El lugar estaba cerrado o el cliente no contestó?',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF92400E))),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'Toca aquí para dejarlo cargado para tu próxima salida y avisar al vendedor →',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          decoration: TextDecoration.underline,
-                          color: pal.oscuro(_ambar),
+                          );
+                          if (mounted && (hecho ?? false)) nav.pop(true);
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.all(13),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '🔒 ¿El lugar estaba cerrado o el cliente no contestó?',
+                          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF92400E))),
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          'Toca aquí para dejarlo cargado para tu próxima salida y avisar al vendedor →',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.underline,
+                            color: pal.oscuro(_ambar),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
+            )
+          else
+            Container(
+              key: const ValueKey('mr_aviso_devolver_almacen'),
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: pal.claro(const Color(0xFFEFF6FF)),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: pal.claro(const Color(0xFFBFDBFE))),
+              ),
+              child: Text(
+                _esTraslado
+                    ? '↩ Esta transferencia volverá a Verificación › Por asignar para reasignar chofer o devolverla a predespacho.'
+                    : '↩ Este pedido volverá a Verificación › Por asignar para reasignar chofer o devolverlo a predespacho.',
+                style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700, height: 1.35, color: pal.oscuro(const Color(0xFF1E40AF))),
+              ),
             ),
-          ),
           BloqueCheckin(
             titulo: '¿Qué pasó?',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final m in motivosDeNoEntrega)
+                for (final m in _motivos)
                   InkWell(
                     key: ValueKey('mr_motivo_$m'),
                     borderRadius: BorderRadius.circular(10),
@@ -2990,12 +3160,19 @@ class _NoEntregadaPantallaState extends State<NoEntregadaPantalla> {
           ),
           BloqueCheckin(
             titulo: 'Foto de lo que pasó',
-            lado: Text('obligatoria', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
+            lado: Text(widget.enCalle ? 'obligatoria' : 'opcional', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: pal.gris)),
             child: ZonaFotos(clave: 'motivo', titulo: 'Lo que pasó', lista: _b.fotoMotivo, max: 1, ocupado: _ocupado, alCambiar: () => setState(() {})),
           ),
         ],
       ),
-      bottomNavigationBar: _Pie(child: _BotonGrande(clave: 'mr_no_enviar', texto: _ocupado ? 'Enviando…' : 'Avisar a coordinación', color: _rojo, alTocar: _ocupado ? null : _avisar)),
+      bottomNavigationBar: _Pie(
+        child: _BotonGrande(
+          clave: 'mr_no_enviar',
+          texto: textoBoton,
+          color: _rojo,
+          alTocar: _ocupado ? null : _avisar,
+        ),
+      ),
     );
   }
 }

@@ -12,6 +12,7 @@ import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/reportar_problema_predespacho.dart';
+import '../ui/rutas_comun.dart' show pedirMotivoDevolverVerificacion;
 import '../ui/soportes_pedido.dart';
 import '../ui/traslado_comun.dart';
 import '../ui/zona_fotos.dart';
@@ -578,6 +579,47 @@ class _TrasladoPasoPantallaState extends State<TrasladoPasoPantalla> {
       ));
       final fotosProb = _fotosDe(d, 'problema_almacen');
       if (fotosProb.isNotEmpty) hijos.add(PasoBloque(titulo: 'Fotos del problema', child: PasoMiniaturas(urls: fotosProb)));
+    }
+    final rutaActiva = aMapa(d['ruta_activa']);
+    if (aBool(_puede['sacar_de_ruta']) && rutaActiva.isNotEmpty) {
+      final choferAct = txt(rutaActiva, 'chofer').isNotEmpty ? txt(rutaActiva, 'chofer') : txt(d, 'chofer');
+      hijos.add(PasoBloque(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              '🚚 En ruta (${txt(rutaActiva, 'nombre')})${choferAct.isEmpty ? '' : ' con $choferAct'}',
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(const Color(0xFF991B1B))),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              key: const ValueKey('tr_sacar_de_ruta'),
+              onPressed: _ocupado
+                  ? null
+                  : () async {
+                      final motivo = await pedirMotivoDevolverVerificacion(
+                        context,
+                        folio: widget.folio,
+                        chofer: choferAct,
+                        rutaNombre: txt(rutaActiva, 'nombre'),
+                        esTraslado: true,
+                      );
+                      if (motivo == null || !mounted) return;
+                      await _hacer(
+                        () => widget.api.post('/mi-panel/rutas/paradas/${aInt(rutaActiva['parada'])}/quitar', {'motivo': motivo}),
+                      );
+                    },
+              style: OutlinedButton.styleFrom(
+                backgroundColor: pal.claro(const Color(0xFFFEF2F2)),
+                foregroundColor: pal.oscuro(const Color(0xFFB91C1C)),
+                side: BorderSide(color: pal.claro(const Color(0xFFFCA5A5))),
+                minimumSize: const Size.fromHeight(44),
+              ),
+              child: const Text('↩ Devolver de la ruta a Verificación', style: TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      ));
     }
     if (txt(d, 'nota').isNotEmpty) {
       hijos.add(PasoBloque(titulo: '📝 Nota de la solicitud', child: Text(txt(d, 'nota'), style: TextStyle(fontSize: 13.5, color: pal.tinta2, height: 1.4))));

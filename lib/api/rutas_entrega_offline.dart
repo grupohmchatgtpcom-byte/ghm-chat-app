@@ -484,17 +484,24 @@ class ColaEntregasRutaOffline {
               archivos: archivos,
             ));
           } else {
-            final fMotivo = item.fotos.isEmpty ? null : File(item.fotos.first);
-            if (fMotivo == null || !await fMotivo.exists()) {
-              item.ultimoError = 'No se encontró la foto del reporte en el teléfono.';
-              if (dir != null) await _escribirItem(dir, item);
-              continue;
+            if (item.fotos.isEmpty) {
+              exigirExito(await api.post(
+                '/mi-panel/rutas/paradas/${item.paradaId}/no-entregada',
+                {'motivo': item.motivo},
+              ));
+            } else {
+              final fMotivo = File(item.fotos.first);
+              if (!await fMotivo.exists()) {
+                item.ultimoError = 'No se encontró la foto del reporte en el teléfono.';
+                if (dir != null) await _escribirItem(dir, item);
+                continue;
+              }
+              exigirExito(await api.enviarConArchivos(
+                '/mi-panel/rutas/paradas/${item.paradaId}/no-entregada',
+                campos: {'motivo': item.motivo},
+                archivos: [(campo: 'foto', archivo: fMotivo, nombre: 'foto.jpg', tipo: 'image/jpeg')],
+              ));
             }
-            exigirExito(await api.enviarConArchivos(
-              '/mi-panel/rutas/paradas/${item.paradaId}/no-entregada',
-              campos: {'motivo': item.motivo},
-              archivos: [(campo: 'foto', archivo: fMotivo, nombre: 'foto.jpg', tipo: 'image/jpeg')],
-            ));
           }
 
           await eliminarPorClave(uid, item.clave, local: local);

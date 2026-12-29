@@ -16,6 +16,7 @@ import '../ui/ficha_comun.dart';
 import '../ui/soportes_pedido.dart';
 import '../ui/texto_con_formato.dart' show normalNombre;
 import '../ui/reportar_problema_predespacho.dart';
+import '../ui/rutas_comun.dart' show pedirMotivoDevolverVerificacion;
 import '../ui/traslado_comun.dart';
 import 'armar_ruta.dart';
 import 'comentarios.dart';
@@ -716,6 +717,28 @@ class _ProcesoPasoPantallaState extends State<ProcesoPasoPantalla> {
       }
       return;
     }
+    if (a == 'devolver_verif') {
+      final ruta = aMapa(p['ruta']);
+      final motivo = await pedirMotivoDevolverVerificacion(
+        context,
+        folio: txt(p, 'folio'),
+        chofer: txt(ruta, 'chofer').isNotEmpty ? txt(ruta, 'chofer') : txt(p, 'chofer'),
+        rutaNombre: txt(ruta, 'nombre'),
+        esTraslado: esTraslado,
+      );
+      if (motivo == null || !mounted) return;
+      try {
+        final r = exigirExito(await widget.api.post(
+          '/mi-panel/rutas/paradas/${aInt(ruta['parada'])}/quitar',
+          {'motivo': motivo},
+        ));
+        if (mounted) avisoCorto(context, txt(r, 'msg').isEmpty ? 'Devuelto a verificación.' : txt(r, 'msg'));
+        _cargar();
+      } on ApiError catch (e) {
+        if (mounted) avisoCorto(context, e.sinRed ? '${e.avisoCorto}: no se guardó.' : e.mensaje, mal: true);
+      }
+      return;
+    }
     if (esTraslado) {
       await _accionTraslado(a, p);
       return;
@@ -1208,6 +1231,17 @@ class _PedidoDelProceso extends StatelessWidget {
                   ),
                   OutlinedButton(key: ValueKey('sacar-ruta-${aInt(p['id'])}'), onPressed: () => alAccion('sacar_ruta'), child: const Text('Sacar de la ruta')),
                 ],
+                if (ruta != null && !aBool(ruta['tocar']) && aBool(ruta['devolver_verif']))
+                  OutlinedButton(
+                    key: ValueKey('devolver-verif-${aInt(p['id'])}'),
+                    onPressed: () => alAccion('devolver_verif'),
+                    style: OutlinedButton.styleFrom(
+                      backgroundColor: pal.claro(const Color(0xFFFFFBEB)),
+                      foregroundColor: pal.oscuro(const Color(0xFFB45309)),
+                      side: BorderSide(color: pal.claro(const Color(0xFFFDE68A))),
+                    ),
+                    child: const Text('↩ Devolver a verificación'),
+                  ),
                 if (principal != null)
                   FilledButton(
                     onPressed: () => alAccion(principal),
@@ -1448,6 +1482,17 @@ class _TrasladoDelProceso extends StatelessWidget {
                     FilledButton(key: ValueKey('cerrar-ruta-$id'), onPressed: () => alAccion('cerrar_ruta'), style: estiloBoton, child: const Text('✓ Cerrar y enviar')),
                     OutlinedButton(key: ValueKey('sacar-ruta-$id'), onPressed: () => alAccion('sacar_ruta'), child: const Text('Sacar de la ruta')),
                   ],
+                  if (ruta != null && !aBool(ruta['tocar']) && aBool(ruta['devolver_verif']))
+                    OutlinedButton(
+                      key: ValueKey('devolver-verif-$id'),
+                      onPressed: () => alAccion('devolver_verif'),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: pal.claro(const Color(0xFFFFFBEB)),
+                        foregroundColor: pal.oscuro(const Color(0xFFB45309)),
+                        side: BorderSide(color: pal.claro(const Color(0xFFFDE68A))),
+                      ),
+                      child: const Text('↩ Devolver a verificación'),
+                    ),
                   if (principal != null)
                     FilledButton(
                       key: ValueKey('proceso_traslado_accion_$id'),

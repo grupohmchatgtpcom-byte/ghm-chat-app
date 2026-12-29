@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.0.5",
+    "build": 131,
+    "fecha": "2026-12-29",
+    "novedades": [
+      {
+        "emoji": "🔧",
+        "titulo": "Nuevo tablero de Revisión gratis con barra flotante Liquid Glass",
+        "texto": "Portada rápida con 4 indicadores interactivos, seguimiento inteligente «Por contactar», ingresos QR y vehículos nuevos en vivo, actividad unificada con buscador instantáneo y buzón de sugerencias y pedidos del portal."
+      },
+      {
+        "emoji": "↩️",
+        "titulo": "Devolución de transferencias y pedidos de ruta activa a Verificación",
+        "texto": "Los choferes pueden devolver paradas a Verificación desde carga, próxima salida o en ruta, y Coordinación puede retirarlas desde Rutas, Proceso de facturación o Traslados para reasignarlas o regresarlas a predespacho."
+      }
+    ]
+  },
+  {
     "version": "1.0.4",
     "build": 130,
     "fecha": "2026-12-28",

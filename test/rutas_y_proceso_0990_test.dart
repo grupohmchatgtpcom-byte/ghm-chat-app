@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:chat_ghm/api/api.dart';
+import 'package:chat_ghm/api/rutas_entrega_offline.dart';
 import 'package:chat_ghm/modelos/fichas.dart';
 import 'package:chat_ghm/modelos/mensaje.dart';
 import 'package:chat_ghm/pantallas/asistencias.dart';
@@ -859,5 +860,247 @@ void main() {
     expect(find.text('Fecha de entrega: 14/12/2026 03:39 PM'), findsOneWidget);
     expect(find.text('📸 Evidencia (2)'), findsOneWidget);
     expect(find.text('📋 REPORTE PREVIO (RESUELTO Y ENTREGADO)'), findsOneWidget);
+  });
+
+  testWidgets('chofer devuelve parada a Verificación sin foto en ruta aceptada y cargada, y con foto obligatoria en en_curso', (tester) async {
+    final enviados = <http.Request>[];
+    var estadoRuta = 'aceptada';
+    Map<String, dynamic> paradaActual({bool cargada = false, bool traslado = true}) => _parada(
+          71,
+          'Tienda El Mayor',
+          mas: {
+            'cargada': cargada,
+            'traslado': traslado,
+            'folio': 'TR2026/0071',
+          },
+        );
+    var lista = [paradaActual(cargada: false)];
+
+    final api = Api(cliente: MockClient((r) async {
+      if (r.method == 'POST') {
+        enviados.add(r);
+        lista.first['estado'] = 'no_entregada';
+        estadoRuta = 'terminada';
+        return respuestaJson({'success': 1, 'msg': 'Transferencia devuelta a Verificación.'});
+      }
+      return respuestaJson({
+        'success': 1,
+        'ruta': {
+          'id': 95,
+          'estado': estadoRuta,
+          'mia': true,
+          'arma': false,
+          'chofer': 'Luis Gómez',
+          'paradas': 1,
+          'hechas': 0,
+          'salida': {'nombre': 'GHM OIL'},
+          'lista': lista,
+        },
+      });
+    }));
+
+    // 1) Ruta aceptada (Por cargar): botón mr_devolver_carga -> foto opcional -> envía POST sin multipart
+    await montar(tester, MiRutaPantalla(key: const ValueKey('r_aceptada'), api: api, rutaId: 95));
+    await tocar(tester, 'mr_recibir');
+    expect(find.byKey(const ValueKey('mr_devolver_carga')), findsOneWidget);
+
+    await tocar(tester, 'mr_devolver_carga');
+    expect(find.byKey(const ValueKey('mr_atajo_posponer')), findsNothing);
+    expect(find.byKey(const ValueKey('mr_aviso_devolver_almacen')), findsOneWidget);
+    expect(find.text('Devolver a verificación'), findsOneWidget);
+    expect(find.text('opcional'), findsOneWidget);
+    expect(find.text('↩ Devolver transferencia a verificación'), findsOneWidget);
+
+    await tocar(tester, 'mr_motivo_Mercancía incompleta o dañada');
+    await tocar(tester, 'mr_no_enviar');
+    expect(enviados, hasLength(1));
+    expect(enviados.last.url.path, endsWith('/mi-panel/rutas/paradas/71/no-entregada'));
+    expect(enviados.last.bodyFields['motivo'], 'Mercancía incompleta o dañada');
+
+    // 2) Ruta cargada (próxima salida): ParadaPantalla muestra mr_no (↩ Devolver a verificación) sin exigir foto
+    estadoRuta = 'cargada';
+    lista = [paradaActual(cargada: true)];
+    await montar(tester, MiRutaPantalla(key: const ValueKey('r_cargada'), api: api, rutaId: 95));
+    await tocar(tester, 'mr_parada_71');
+    expect(find.byKey(const ValueKey('mr_no')), findsOneWidget);
+    expect(find.text('↩ Devolver a verificación'), findsOneWidget);
+
+    await tocar(tester, 'mr_no');
+    await tocar(tester, 'mr_motivo_Solicitado por Verificación / Almacén');
+    await tocar(tester, 'mr_no_enviar');
+    expect(enviados, hasLength(2));
+    expect(enviados.last.bodyFields['motivo'], 'Solicitado por Verificación / Almacén');
+
+    // 3) Ruta en_curso (en calle): traslado muestra ↩ Devolver a verificación en mr_no y exige foto
+    estadoRuta = 'en_curso';
+    lista = [paradaActual(cargada: true)];
+    await montar(tester, MiRutaPantalla(key: const ValueKey('r_encurso'), api: api, rutaId: 95));
+    await tocar(tester, 'mr_ir');
+    expect(find.text('↩ Devolver a verificación'), findsOneWidget);
+    await tocar(tester, 'mr_no');
+    expect(find.text('obligatoria'), findsOneWidget);
+    await tocar(tester, 'mr_motivo_Solicitado por Verificación');
+    await tocar(tester, 'mr_no_enviar');
+    expect(find.text('Falta la foto de lo que pasó: es obligatoria.'), findsOneWidget);
+    expect(enviados, hasLength(2));
+  });
+
+  testWidgets('coordinación saca parada de ruta activa en ParadaPantalla, Proceso y TrasladoDetallePanel, y cola offline sincroniza sin foto', (tester) async {
+    final enviados = <http.Request>[];
+    var enRutaTraslado = true;
+
+    final api = Api(cliente: MockClient((r) async {
+      if (r.method == 'POST') {
+        enviados.add(r);
+        if (r.url.path.endsWith('/paradas/81/quitar')) {
+          enRutaTraslado = false;
+        }
+        return respuestaJson({'success': 1, 'ok': true, 'msg': 'Devuelto a Verificación › Por asignar.'});
+      }
+      if (r.url.path.endsWith('/mi-panel/rutas/99')) {
+        return respuestaJson({
+          'success': 1,
+          'ruta': {
+            'id': 99,
+            'estado': 'en_curso',
+            'mia': false,
+            'arma': true,
+            'chofer': 'Pedro Chofer',
+            'nombre': 'Ruta Norte',
+            'paradas': 1,
+            'hechas': 0,
+            'salida': {'nombre': 'GHM OIL'},
+            'lista': [
+              _parada(81, 'Lubricantes Sur', mas: {'traslado': true, 'folio': 'TR2026/0081'}),
+            ],
+          },
+        });
+      }
+      if (r.url.path.endsWith('/proceso/datos')) {
+        return respuestaJson({
+          'success': true,
+          'pedidos': [
+            {
+              'id': 801,
+              'clase': 'traslado',
+              'folio': 'TR-801',
+              'estado': 'ruta',
+              'estado_label': 'En ruta',
+              'chofer': 'Pedro Chofer',
+              'total': 120,
+              'acciones': <String>[],
+              'traslado': {'origen': 'GHM OIL', 'destino': 'Lubricantes Sur', 'lineas': 2},
+              'ruta': {'id': 99, 'parada': 81, 'nombre': 'Por entregar', 'chofer': 'Pedro Chofer', 'tocar': false, 'devolver_verif': true},
+            },
+          ],
+          'hay_mas': false,
+          'conteos': {},
+          'rutas_abiertas': 0,
+        });
+      }
+      if (r.url.path.endsWith('/mi-panel/traslados/801')) {
+        return respuestaJson({
+          'ok': true,
+          'id': 801,
+          'folio': 'TR-801',
+          'estado': enRutaTraslado ? 'ruta' : 'logistica',
+          'estado_label': enRutaTraslado ? 'En camino' : 'Por asignar ruta',
+          'paso': enRutaTraslado ? 5 : 4,
+          'chofer': enRutaTraslado ? 'Pedro Chofer' : '',
+          'total': 120,
+          'origen': {'nombre': 'GHM OIL'},
+          'destino': {'nombre': 'Lubricantes Sur'},
+          'ruta_activa': enRutaTraslado
+              ? {'id': 99, 'parada': 81, 'estado': 'en_curso', 'nombre': 'Por entregar', 'chofer': 'Pedro Chofer'}
+              : null,
+          'puede': enRutaTraslado
+              ? {'sacar_de_ruta': true, 'verificar': false}
+              : {'sacar_de_ruta': false, 'verificar': true, 'devolver_predespacho': true},
+          'lineas': [
+            {'id': 21, 'producto': 'Aceite', 'cantidad': '2', 'unidad': 'Bultos', 'ok': true, 'alcanza': true, 'hay': '8', 'subtotal': 120},
+          ],
+          'fotos': {},
+          'historial': [],
+        });
+      }
+      return respuestaJson({'success': true});
+    }));
+
+    // A) Coordinación desde ParadaPantalla (mr_sacar_verif)
+    await montar(tester, MiRutaPantalla(api: api, rutaId: 99));
+    await tocar(tester, 'mr_parada_81');
+    expect(find.byKey(const ValueKey('mr_sacar_verif')), findsOneWidget);
+    await tocar(tester, 'mr_sacar_verif');
+    await tocar(tester, 'motivo_sacar_Cambio de ruta o chofer');
+    await tocar(tester, 'confirmar_sacar_verif');
+    expect(enviados.last.url.path, endsWith('/mi-panel/rutas/paradas/81/quitar'));
+    expect(enviados.last.bodyFields['motivo'], 'Cambio de ruta o chofer');
+
+    // B) Desde Proceso de facturación (devolver-verif-801)
+    await montar(
+      tester,
+      ProcesoPasoPantalla(
+        api: api,
+        paso: const {
+          'clave': 'verificacion',
+          'titulo': 'Verificación',
+          'ico': '🔍',
+          'vistas': [
+            {'clave': 'verificados', 'nombre': 'Verificados', 'hecho': true},
+          ],
+        },
+        inicio: const {'traslados': true, 'periodos': [], 'conteos': {}},
+      ),
+    );
+    expect(find.byKey(const ValueKey('devolver-verif-801')), findsOneWidget);
+    await tocar(tester, 'devolver-verif-801');
+    await tocar(tester, 'motivo_sacar_Otro motivo');
+    await tester.enterText(find.byKey(const ValueKey('motivo_sacar_otro')), 'Faltó incluir caja adicional');
+    await tocar(tester, 'confirmar_sacar_verif');
+    expect(enviados.last.url.path, endsWith('/mi-panel/rutas/paradas/81/quitar'));
+    expect(enviados.last.bodyFields['motivo'], 'Faltó incluir caja adicional');
+
+    // C) Desde TrasladoDetallePanelPantalla: saca de ruta y enseguida habilita devolver a predespacho
+    enRutaTraslado = true;
+    await montar(tester, TrasladoDetallePanelPantalla(api: api, id: 801));
+    expect(find.byKey(const ValueKey('tp_bloque_sacar_ruta')), findsOneWidget);
+    expect(find.textContaining('En ruta (Por entregar) con Pedro Chofer'), findsOneWidget);
+    expect(find.byKey(const ValueKey('tp_devolver_predespacho')), findsNothing);
+
+    await tester.enterText(find.byKey(const ValueKey('tp_motivo_sacar_ruta')), 'Revisión de bultos');
+    await tocar(tester, 'tp_sacar_de_ruta');
+    expect(enviados.last.url.path, endsWith('/mi-panel/rutas/paradas/81/quitar'));
+    expect(enviados.last.bodyFields['motivo'], 'Revisión de bultos');
+    expect(find.byKey(const ValueKey('tp_devolver_predespacho')), findsOneWidget);
+  });
+
+  test('ColaEntregasRutaOffline sincroniza acción no_entregada sin fotos usando POST normal', () async {
+    final enviados = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      enviados.add(r);
+      return respuestaJson({'success': 1, 'msg': 'Devuelto a verificación.'});
+    }));
+    ColaEntregasRutaOffline.reiniciarParaPruebas();
+    ColaEntregasRutaOffline.carpetaDePrueba = Directory('${carpeta.path}/cola_off');
+    addTearDown(ColaEntregasRutaOffline.reiniciarParaPruebas);
+    await ColaEntregasRutaOffline.instancia.encolar(
+      EntregaRutaPendiente(
+        usuarioId: 1,
+        rutaId: 95,
+        paradaId: 71,
+        pedidoId: 571,
+        esTraslado: true,
+        cliente: 'Tienda El Mayor',
+        accion: 'no_entregada',
+        motivo: 'Caja húmeda en almacén',
+        fotos: const [],
+        creadoEnIso: '2026-12-29T10:00:00Z',
+        timestampMs: 1798538400000,
+      ),
+    );
+    final subidos = await ColaEntregasRutaOffline.instancia.sincronizar(api, 1);
+    expect(subidos, 1);
+    expect(enviados.single.url.path, endsWith('/mi-panel/rutas/paradas/71/no-entregada'));
+    expect(enviados.single.bodyFields['motivo'], 'Caja húmeda en almacén');
   });
 }

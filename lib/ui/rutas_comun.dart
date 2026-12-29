@@ -531,3 +531,164 @@ class SelloDeRuta extends StatelessWidget {
     return Pastilla(nombreDeRuta(ruta), fondo: t.chip, letra: t.chipLetra, grande: true);
   }
 }
+
+const motivosSacarDeRuta = <String>[
+  'Solicitado por Verificación / Almacén',
+  'Producto o cantidad no coincide',
+  'Cambio de ruta o chofer',
+  'Otro motivo',
+];
+
+/// Hoja modal estilo Apple HIG para sacar una parada de una ruta activa y devolverla a Verificación › Por asignar.
+Future<String?> pedirMotivoDevolverVerificacion(
+  BuildContext context, {
+  required String folio,
+  String chofer = '',
+  String rutaNombre = '',
+  bool esTraslado = false,
+}) async {
+  var elegido = motivosSacarDeRuta.first;
+  final otroCtrl = TextEditingController();
+  String? errorOtro;
+
+  final resultado = await showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    showDragHandle: true,
+    backgroundColor: pal.tarjeta,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModal) {
+        final esOtro = elegido == motivosSacarDeRuta.last;
+        final sub = [
+          if (folio.isNotEmpty) folio,
+          if (rutaNombre.isNotEmpty) rutaNombre,
+          if (chofer.isNotEmpty) 'Chofer: $chofer',
+        ].join(' · ');
+        return SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 16 + MediaQuery.viewInsetsOf(ctx).bottom),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    '↩ Devolver a verificación',
+                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta),
+                  ),
+                  if (sub.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 3),
+                      child: Text(sub, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.gris)),
+                    ),
+                  Container(
+                    margin: const EdgeInsets.only(top: 10, bottom: 10),
+                    padding: const EdgeInsets.all(11),
+                    decoration: BoxDecoration(
+                      color: pal.claro(const Color(0xFFFFFBEB)),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: pal.claro(const Color(0xFFFDE68A))),
+                    ),
+                    child: Text(
+                      esTraslado
+                          ? 'Se sacará la transferencia de la ruta, se avisará al chofer y volverá a Verificación › Por asignar.'
+                          : 'Se sacará el pedido de la ruta, se avisará al chofer y volverá a Verificación › Por asignar.',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, height: 1.35, color: pal.oscuro(const Color(0xFF92400E))),
+                    ),
+                  ),
+                  for (final m in motivosSacarDeRuta)
+                    InkWell(
+                      key: ValueKey('motivo_sacar_$m'),
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: () => setModal(() {
+                        elegido = m;
+                        errorOtro = null;
+                      }),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              elegido == m ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
+                              color: elegido == m ? pal.azulPrimario : pal.gris2,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                m,
+                                style: TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: elegido == m ? FontWeight.w700 : FontWeight.w500,
+                                  color: pal.tinta,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (esOtro)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: TextField(
+                        key: const ValueKey('motivo_sacar_otro'),
+                        controller: otroCtrl,
+                        autofocus: true,
+                        minLines: 2,
+                        maxLines: 4,
+                        maxLength: 300,
+                        textCapitalization: TextCapitalization.sentences,
+                        onChanged: (_) {
+                          if (errorOtro != null) setModal(() => errorOtro = null);
+                        },
+                        decoration: InputDecoration(
+                          hintText: 'Escribe el motivo de la devolución…',
+                          errorText: errorOtro,
+                          filled: true,
+                          fillColor: pal.superficie,
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      TextButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        style: TextButton.styleFrom(minimumSize: const Size(88, 46)),
+                        child: const Text('Cancelar'),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          key: const ValueKey('confirmar_sacar_verif'),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFFB91C1C),
+                            foregroundColor: Colors.white,
+                            minimumSize: const Size.fromHeight(48),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          onPressed: () {
+                            final motivoFinal = esOtro ? otroCtrl.text.trim() : elegido;
+                            if (motivoFinal.isEmpty) {
+                              setModal(() => errorOtro = 'Escribe el motivo.');
+                              return;
+                            }
+                            Navigator.of(ctx).pop(motivoFinal);
+                          },
+                          child: const Text('↩ Devolver a verificación', style: TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    ),
+  );
+  WidgetsBinding.instance.addPostFrameCallback((_) => otroCtrl.dispose());
+  return resultado;
+}

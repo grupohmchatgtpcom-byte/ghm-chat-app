@@ -737,14 +737,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('resume las cifras, y marcar contactado saca al cliente de la lista', (tester) async {
+    testWidgets('resume las cifras, y marcar contactado saca al cliente y pasa a seguimiento al día', (tester) async {
       await abrir(tester, api());
       expect(find.text('12'), findsOneWidget);
       expect(find.byKey(const ValueKey('rp_plantilla')), findsNothing, reason: 'sin el permiso de las preguntas');
-
-      await tester.tap(find.widgetWithText(Tab, 'Por contactar'));
-      await tester.pumpAndSettle();
-      expect(find.text('Venció hace 3 días'), findsOneWidget);
+      expect(find.text('Venció hace 3 días'), findsOneWidget, reason: 'bloque Por contactar integrado en Resumen');
 
       await tester.tap(find.byKey(const ValueKey('rp_contactar_8')));
       await tester.pumpAndSettle();
@@ -753,13 +750,16 @@ void main() {
 
       expect(enviados.single.url.path, endsWith('/mi-panel/revision-gratis/contactar/8'));
       expect(find.text('Venció hace 3 días'), findsNothing);
+      expect(find.byKey(const ValueKey('rp_contactar_aldia')), findsOneWidget);
     });
 
     testWidgets('la ficha del cliente trae su historial: las 3 últimas y el resto al pedirlo', (tester) async {
       await abrir(tester, api(plantilla: true));
       expect(find.byKey(const ValueKey('rp_plantilla')), findsOneWidget);
 
-      await tester.tap(find.widgetWithText(Tab, 'Clientes'));
+      await tester.tap(find.byKey(const ValueKey('rp_tab_actividad')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rp_act_tab_clientes')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('rp_cliente_7')));
       await tester.pumpAndSettle();
@@ -775,11 +775,221 @@ void main() {
     testWidgets('quien solo gestiona ve las tiendas, y crea el portal', (tester) async {
       await abrir(tester, api(ver: false));
 
-      expect(find.text('Resumen'), findsNothing);
+      expect(find.byKey(const ValueKey('rp_tab_resumen')), findsNothing);
+      expect(find.byKey(const ValueKey('rp_tab_tiendas')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('rp_crear_19')));
       await tester.pumpAndSettle();
 
       expect(enviados.single.url.path, endsWith('/mi-panel/revision-gratis/tiendas/19'));
+    });
+
+    testWidgets('cápsula Liquid Glass + FAB separado, Bento 2x2 hacia Actividad, divulgación progresiva y Buzón de pedidos', (tester) async {
+      var estadoPedido = 'enviado';
+      final pedidosPost = <http.Request>[];
+      final a = Api(cliente: MockClient((r) async {
+        final ruta = r.url.path;
+        if (r.method == 'POST' && ruta.endsWith('/pedidos/91/estado')) {
+          pedidosPost.add(r);
+          estadoPedido = 'atendido';
+          return respuestaJson({
+            'ok': true,
+            'pendientes': 0,
+            'fila': {
+              'id': 91,
+              'codigo': 'PED-0091',
+              'cliente': 'Carlos Méndez',
+              'cedula': '18.222.333',
+              'tienda': 'GHMOIL',
+              'vehiculo': 'Toyota Yaris 2018',
+              'estado': estadoPedido,
+              'estado_texto': 'Atendido',
+              'fecha': '29 dic 2026',
+              'total_fmt': '\$42,00',
+              'items': [
+                {'nombre': 'Aceite 20W50 Mineral', 'marca': 'Shell', 'cantidad': 4, 'subtotal_fmt': '\$32,00'},
+              ],
+            },
+          });
+        }
+        if (ruta.endsWith('/inicio')) {
+          return respuestaJson({
+            'ok': true,
+            'ver': true,
+            'gestionar': true,
+            'hacer': true,
+            'plantilla': true,
+            'ubicaciones': [
+              {'id': 19, 'nombre': 'GHMOIL'},
+              {'id': 4, 'nombre': 'EL MAYOR'},
+            ],
+          });
+        }
+        if (ruta.endsWith('/datos')) {
+          return respuestaJson({
+            'ok': true,
+            'visitas': 24,
+            'cambios': 19,
+            'carros_nuevos': 5,
+            'carros_total': 140,
+            'por_contactar': 0,
+            'sugerencias_nuevas': 2,
+            'entradas': 15,
+            'escaneos': 20,
+            'portal_actividad': {
+              'tiene_bitacora': true,
+              'entradas_periodo': 15,
+              'escaneos_periodo': 20,
+              'anterior_entradas': 10,
+            },
+            'anterior': {'visitas': 20, 'carros_nuevos': 3, 'entradas': 10},
+            'carros_recientes': [
+              {
+                'id': 31,
+                'cliente_id': 7,
+                'carro': 'CHEVROLET AVEO',
+                'anio': 2012,
+                'foto': '',
+                'cliente': 'Luis Rojas',
+                'cedula': '15.111.222',
+                'tienda': 'GHMOIL',
+                'fecha': '29 dic',
+                'hora': '9:15 am',
+                'aceite': '15W40 Semi',
+                'proximo': {'estado': 'al_dia', 'texto': 'En 85 días'},
+                'ultima_visita_id': 0,
+              },
+            ],
+            'ingresos_recientes': [
+              {
+                'id': 1,
+                'tipo': 'entrada',
+                'cliente_id': 7,
+                'cliente': 'Luis Rojas',
+                'cedula': '15.111.222',
+                'carros': ['Chevrolet Aveo 2012'],
+                'tienda': 'GHMOIL',
+                'fecha': '29 dic',
+                'hora': '9:20 am',
+              },
+              {
+                'id': 2,
+                'tipo': 'escaneo',
+                'cliente_id': 0,
+                'tienda': 'EL MAYOR',
+                'dispositivo': 'Android',
+                'fecha': '29 dic',
+                'hora': '9:22 am',
+              },
+            ],
+            'por_tienda': [
+              {'id': 19, 'nombre': 'GHMOIL', 'visitas': 16, 'carros_nuevos': 3, 'entradas_periodo': 10, 'por_contactar': 0, 'portal': 'abierto'},
+              {'id': 4, 'nombre': 'EL MAYOR', 'visitas': 8, 'carros_nuevos': 2, 'entradas_periodo': 5, 'por_contactar': 0, 'portal': 'abierto'},
+            ],
+            'puntos': [
+              {'titulo': 'Filtro de aire', 'cambiar': 4, 'atencion': 2},
+            ],
+            'aceites': [
+              {'titulo': '20W50 Mineral', 'n': 11},
+            ],
+          });
+        }
+        if (ruta.endsWith('/pedidos')) {
+          return respuestaJson({
+            'ok': true,
+            'pendientes': estadoPedido == 'enviado' ? 1 : 0,
+            'mas': false,
+            'filas': [
+              {
+                'id': 91,
+                'codigo': 'PED-0091',
+                'cliente': 'Carlos Méndez',
+                'cedula': '18.222.333',
+                'tienda': 'GHMOIL',
+                'vehiculo': 'Toyota Yaris 2018',
+                'estado': estadoPedido,
+                'estado_texto': estadoPedido == 'enviado' ? 'Pendiente' : 'Atendido',
+                'fecha': '29 dic 2026',
+                'total_fmt': '\$42,00',
+                'items': [
+                  {'nombre': 'Aceite 20W50 Mineral', 'marca': 'Shell', 'cantidad': 4, 'subtotal_fmt': '\$32,00'},
+                ],
+              },
+            ],
+          });
+        }
+        if (ruta.endsWith('/ingresos')) {
+          return respuestaJson({
+            'ok': true,
+            'tiene_bitacora': true,
+            'total': 1,
+            'mas': false,
+            'entradas_periodo': 15,
+            'escaneos_periodo': 20,
+            'clientes_unicos': 12,
+            'filas': [
+              {
+                'id': 1,
+                'tipo': r.url.queryParameters['tipo'] == 'escaneo' ? 'escaneo' : 'entrada',
+                'cliente_id': 7,
+                'cliente': 'Luis Rojas',
+                'cedula': '15.111.222',
+                'carros': ['Chevrolet Aveo 2012'],
+                'tienda': 'GHMOIL',
+                'fecha': '29 dic',
+                'hora': '9:20 am',
+              },
+            ],
+          });
+        }
+        if (ruta.endsWith('/sugerencias')) {
+          return respuestaJson({'ok': true, 'total': 0, 'nuevas': 2, 'mas': false, 'filas': []});
+        }
+        return respuestaJson({'ok': true, 'total': 0, 'mas': false, 'filas': []});
+      }));
+
+      await abrir(tester, a);
+
+      // 4 pestañas de una palabra + FAB independiente + franja compacta "Seguimiento al día"
+      expect(find.byKey(const ValueKey('rp_tab_resumen')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_tab_actividad')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_tab_buzon')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_tab_tiendas')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_nueva')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_tienda')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_contactar_aldia')), findsOneWidget);
+      expect(find.text('Entró con cédula'), findsOneWidget);
+      expect(find.text('Escaneó QR'), findsOneWidget);
+
+      // Badge de Buzón suma 2 sugerencias + 1 pedido = 3
+      expect(find.descendant(of: find.byKey(const ValueKey('rp_tab_buzon')), matching: find.text('3')), findsOneWidget);
+
+      // Analítica colapsada por defecto y desplegable con un toque
+      expect(find.text('Filtro de aire'), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey('rp_toggle_analitica')));
+      await tester.tap(find.byKey(const ValueKey('rp_toggle_analitica')));
+      await tester.pumpAndSettle();
+      expect(find.text('Filtro de aire'), findsOneWidget);
+      expect(find.text('20W50 Mineral'), findsOneWidget);
+
+      // Tocar KPI Ingresos QR salta a Actividad › Ingresos QR
+      await tester.ensureVisible(find.byKey(const ValueKey('rp_kpi_ingresos')));
+      await tester.tap(find.byKey(const ValueKey('rp_kpi_ingresos')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('rp_ing_tipo_entrada')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('rp_ing_tipo_escaneo')));
+      await tester.pumpAndSettle();
+      expect(find.text('Escaneó QR'), findsOneWidget);
+
+      // Buzón › Pedidos del portal: marcar pedido atendido actualiza el estado y descuenta el badge
+      await tester.tap(find.byKey(const ValueKey('rp_tab_buzon')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('rp_buzon_pedidos')));
+      await tester.pumpAndSettle();
+      expect(find.text('PED-0091'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('rp_pedido_atender_91')));
+      await tester.pumpAndSettle();
+      expect(pedidosPost, hasLength(1));
+      expect(find.descendant(of: find.byKey(const ValueKey('rp_tab_buzon')), matching: find.text('2')), findsOneWidget);
     });
   });
 }

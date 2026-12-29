@@ -188,8 +188,8 @@ Future<void> _abrirPanel(WidgetTester tester, Api api, {String pestana = pestana
   await tester.pumpAndSettle();
 }
 
-/// El número de la pestaña «Sugerencias».
-Finder _numero(String n) => find.descendant(of: find.byKey(const ValueKey('rp_tab_sugerencias')), matching: find.text(n));
+/// El número de la pestaña flotante «Buzón» (suma sugerencias sin leer + pedidos pendientes).
+Finder _numero(String n) => find.descendant(of: find.byKey(const ValueKey('rp_tab_buzon')), matching: find.text(n));
 
 void main() {
   group('la ficha', () {
@@ -299,7 +299,8 @@ void main() {
 
       expect(find.byType(RevisionPanelPantalla), findsOneWidget);
       expect(find.byKey(const ValueKey('rp_sug_41')), findsOneWidget);
-      expect(DefaultTabController.of(tester.element(find.byKey(const ValueKey('rp_sug_lista')))).index, 2, reason: 'después de Resumen y Por contactar');
+      expect(find.byKey(const ValueKey('rp_tab_buzon')), findsOneWidget);
+      expect(find.byKey(const ValueKey('rp_buzon_sugerencias')), findsOneWidget);
       expect(b.listas, hasLength(1));
     });
 
@@ -318,7 +319,7 @@ void main() {
       final b = _Buzon([41], ver: false, gestionar: true);
       await _abrirPanel(tester, b.api());
       expect(find.text('No tienes acceso a las sugerencias de los clientes.'), findsOneWidget);
-      expect(find.byKey(const ValueKey('rp_tab_sugerencias')), findsNothing);
+      expect(find.byKey(const ValueKey('rp_tab_buzon')), findsNothing);
       expect(b.listas, isEmpty);
     });
   });
@@ -444,7 +445,7 @@ void main() {
       expect(_numero('4'), findsOneWidget, reason: 'el `sugerencias_nuevas` del resumen');
       expect(b.listas, isEmpty);
 
-      await tester.tap(find.byKey(const ValueKey('rp_tab_sugerencias')));
+      await tester.tap(find.byKey(const ValueKey('rp_tab_buzon')));
       await tester.pumpAndSettle();
       expect(_numero('3'), findsOneWidget, reason: 'en cuanto llega la lista, el suyo');
     });
