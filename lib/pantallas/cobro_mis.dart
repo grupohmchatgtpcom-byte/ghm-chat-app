@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/cache_offline.dart';
 import '../api/cobros_offline.dart';
+import '../estado/app_estado.dart';
 import '../estado/chats_estado.dart';
 import '../estado/cobro_cashea_estado.dart';
 import '../estado/cobro_estado.dart';
@@ -481,7 +484,14 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
     final nombreCab = etiquetaClientesCobro(clientesLista, aTexto(cliente['nombre']));
     final montoBs = aNumONulo(s['monto_bs']);
     final tasaTipo = aTexto(s['tasa_tipo']);
-    final tasa = montoBs != null && montoBs > 0 ? '${tasaTipo.isEmpty ? 'Tasa' : tasaTipo.toUpperCase()} ${formatoMonto(aNum(s['tasa']))}' : '';
+    final dg = s['desglose'] is Map ? aMapa(s['desglose']) : null;
+    final tieneDesglose = dg != null && (aNum(dg['bcv_bs']) > 0.005 || aNum(dg['usdt_bs']) > 0.005);
+    final esTasaDesglose = tieneDesglose || tasaTipo.toLowerCase() == 'desglose';
+    final tasa = montoBs != null && montoBs > 0
+        ? (esTasaDesglose
+            ? 'Desglose BCV + USDT'
+            : '${tasaTipo.isEmpty ? 'Tasa' : tasaTipo.toUpperCase()} ${formatoMonto(aNum(s['tasa']))}')
+        : '';
     final pasos = aListaDeMapas(s['pasos']);
     final facturas = aListaDeMapas(s['facturas']);
     final fotos = aInt(s['fotos']);
@@ -497,7 +507,21 @@ class _DetalleCobroPantallaState extends State<DetalleCobroPantalla> {
       if (aTexto(s['ref']).isNotEmpty) ('Referencia', aTexto(s['ref']), null),
       ('Fecha del pago', fechaErp(aTexto(s['fecha_pago'])), null),
       if (conRemanente && fotos == 0) ('Comprobante', 'No lleva: es saldo a favor', null),
-      if (tasa.isNotEmpty) ('Tasa', tasa, null),
+      if (tieneDesglose) ...[
+        if (aNum(dg['usdt_bs']) > 0.005)
+          (
+            'Tramo Divisa',
+            '${bolivares(dg['usdt_bs'])} a USDT ${formatoMonto(aNum(dg['usdt_tasa']))} (${cobUsd(aNum(dg['usdt_usd']))})',
+            null,
+          ),
+        if (aNum(dg['bcv_bs']) > 0.005)
+          (
+            'Tramo BCV',
+            '${bolivares(dg['bcv_bs'])} a BCV ${formatoMonto(aNum(dg['bcv_tasa']))} (${cobUsd(aNum(dg['bcv_usd']))})',
+            null,
+          ),
+      ] else if (tasa.isNotEmpty)
+        ('Tasa', tasa, null),
       if (aNum(s['iva_usd']) > 0) ('IVA incluido', cobUsd(aNum(s['iva_usd'])), 'no se abona a la factura'),
       if (aTexto(s['vendedor']).isNotEmpty) ('Comisiona', aTexto(s['vendedor']), null),
       if (aTexto(reporto['nombre']).isNotEmpty) ('Lo registró', aTexto(reporto['nombre']), s['del_chat'] == true ? 'desde el chat' : null),
@@ -845,6 +869,10 @@ class _FacturaDelCobro extends StatelessWidget {
   Widget build(BuildContext context) {
     final monto = aNumONulo(f['monto']);
     final saldo = aNumONulo(f['saldo']);
+    final bcv = aNumONulo(f['bcv']);
+    final usdt = aNumONulo(f['usdt']);
+    final tieneBcv = bcv != null && bcv > 0.004;
+    final tieneUsdt = usdt != null && usdt > 0.004;
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 8),
       child: Column(
@@ -859,11 +887,24 @@ class _FacturaDelCobro extends StatelessWidget {
           ),
           Row(
             children: [
-              if (f['pagada'] == true)
-                const Pastilla('Quedó pagada', fondo: cobVerdeT, letra: cobVerde)
-              else if (saldo != null)
-                Pastilla('Le quedan ${cobUsd(saldo)}', fondo: cobAmbarT, letra: cobAmbar),
-              const Spacer(),
+              Expanded(
+                child: Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    if (f['pagada'] == true)
+                      const Pastilla('Quedó pagada', fondo: cobVerdeT, letra: cobVerde)
+                    else if (saldo != null)
+                      Pastilla('Le quedan ${cobUsd(saldo)}', fondo: cobAmbarT, letra: cobAmbar),
+                    if (tieneUsdt && tieneBcv)
+                      Pastilla('USDT ${cobUsd(usdt)} · BCV ${cobUsd(bcv)}', fondo: cobDivisaT, letra: cobDivisa)
+                    else if (tieneUsdt)
+                      Pastilla('USDT ${cobUsd(usdt)}', fondo: cobDivisaT, letra: cobDivisa)
+                    else if (tieneBcv)
+                      Pastilla('BCV ${cobUsd(bcv)}', fondo: cobBcvT, letra: cobBcv),
+                  ],
+                ),
+              ),
               if (alVer != null)
                 TextButton.icon(
                   onPressed: alVer,
@@ -983,6 +1024,27 @@ class _Pestanas extends StatelessWidget {
   }
 }
 
+/// Abre la ficha detallada de un cobro (`DetalleCobroPantalla`) desde el historial de una factura.
+Future<void> abrirFichaDeCobro(BuildContext context, Api api, int cobroId) {
+  if (cobroId <= 0) return Future<void>.value();
+  AppEstado? app;
+  ChatsEstado? chats;
+  try {
+    app = Provider.of<AppEstado?>(context, listen: false);
+    chats = Provider.of<ChatsEstado?>(context, listen: false);
+  } catch (_) {}
+  final estado = CobroEstado(
+    api: api,
+    miId: app?.arranque?.usuarioId ?? api.cacheOffline?.usuarioActual ?? 0,
+    local: app?.local ?? api.cacheOffline?.almacen ?? AlmacenEnMemoria(),
+  );
+  return Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => DetalleCobroPantalla(estado: estado, id: cobroId, chats: chats),
+    ),
+  );
+}
+
 /// «Ver qué compró» (`verFactura` de la web): las cifras, los productos y los movimientos de una factura de la
 /// cartera, en una hoja desde abajo.
 Future<void> verFacturaCobro(BuildContext context, CobroEstado e, String numero, {int? contacto}) {
@@ -992,7 +1054,7 @@ Future<void> verFacturaCobro(BuildContext context, CobroEstado e, String numero,
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: pal.tarjeta,
-    builder: (hoja) => _HojaFactura(numeros: [numero], cargar: (n) => e.factura(cid, n), clave: (n) => '$cid:$n'),
+    builder: (hoja) => _HojaFactura(numeros: [numero], cargar: (n) => e.factura(cid, n), clave: (n) => '$cid:$n', api: e.api),
   );
 }
 
@@ -1004,7 +1066,7 @@ Future<void> verFacturaCashea(BuildContext context, CobroCasheaEstado e, int cli
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: pal.tarjeta,
-    builder: (hoja) => _HojaFactura(numeros: [numero], cargar: (n) => e.factura(cliente, n), clave: (n) => 'cz$cliente:$n'),
+    builder: (hoja) => _HojaFactura(numeros: [numero], cargar: (n) => e.factura(cliente, n), clave: (n) => 'cz$cliente:$n', api: e.api),
   );
 }
 
@@ -1024,12 +1086,19 @@ Future<void> verFacturaDeLaFicha(BuildContext context, Api api, int cobro, List<
       productosPrimero: false,
       cargar: (n) async => exigirExito(await api.get('/ajax/cobro', query: {'accion': 'factura_del_cobro', 'id': '$cobro', 'numero': n})),
       clave: (n) => 'cobro$cobro:$n',
+      api: api,
     ),
   );
 }
 
 class _HojaFactura extends StatefulWidget {
-  const _HojaFactura({required this.numeros, required this.cargar, required this.clave, this.productosPrimero = true});
+  const _HojaFactura({
+    required this.numeros,
+    required this.cargar,
+    required this.clave,
+    this.productosPrimero = true,
+    this.api,
+  });
 
   /// Las facturas que se pueden mirar; con más de una, arriba se elige cuál.
   final List<String> numeros;
@@ -1038,6 +1107,7 @@ class _HojaFactura extends StatefulWidget {
   /// Dónde se recuerda lo ya pedido de cada una.
   final String Function(String numero) clave;
   final bool productosPrimero;
+  final Api? api;
 
   @override
   State<_HojaFactura> createState() => _HojaFacturaState();
@@ -1168,7 +1238,14 @@ class _HojaFacturaState extends State<_HojaFactura> {
                       ],
                     ),
                     const SizedBox(height: 10),
-                    ...(_productos ? _panelProductos(f, lineas) : (historia != null ? panelHistoriaFactura(historia) : _panelMovimientos(movs))),
+                    ...(_productos
+                        ? _panelProductos(f, lineas)
+                        : (historia != null
+                            ? panelHistoriaFactura(
+                                historia,
+                                alAbrirCobro: widget.api == null ? null : (cid) => abrirFichaDeCobro(context, widget.api!, cid),
+                              )
+                            : _panelMovimientos(movs))),
                     if (aTexto(f['notas']).isNotEmpty)
                       Container(
                         margin: const EdgeInsets.only(top: 12),

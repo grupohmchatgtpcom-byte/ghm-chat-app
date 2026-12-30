@@ -325,24 +325,24 @@ void pruebasDeLaNegociacion() {
       vieja.dispose();
     });
 
-    test('las facturas de la otra negociación se cobran aparte; una sin negociación va con cualquiera', () async {
-      final e = await abiertoCon();
+    test('las facturas de distinta negociación sí se pueden marcar juntas con mezcla en bolívares (Desglose BCV + USDT)', () async {
+      final e = await abiertoCon(usdt: 50);
       final f = {for (final x in e.facturas) x.numero: x};
       e.marcar('0001');
-      expect(e.seCobraAparte(f['0002']!), isTrue);
+      expect(e.seCobraAparte(f['0002']!), isFalse);
       expect(e.seCobraAparte(f['0003']!), isFalse);
       e.marcar('0002');
-      expect(e.elegidas, ['0001'], reason: 'la de BCV no se marca con una en divisa');
+      expect(e.elegidas, ['0001', '0002'], reason: 'ahora sí se marcan juntas divisa + BCV');
+      expect(e.mezcla, isTrue);
+      expect(e.monedaElegida, 'mezcla');
+      expect(metodosDe(e), ['Transferencia o pago móvil', 'Efectivo en Bs']);
       e.marcar('0003');
-      expect(e.elegidas, ['0001', '0003']);
-      expect(e.sumaElegidas, 250);
+      expect(e.elegidas, ['0001', '0002', '0003']);
+      expect(e.sumaElegidas, 350);
       e.marcar('0001');
-      expect(e.monedaElegida, isNull);
-      expect(e.seCobraAparte(f['0002']!), isFalse, reason: 'con solo la de antes, ya no hay otra negociación');
-      e.marcar('0002');
-      expect(e.elegidas, ['0003', '0002'], reason: 'en el orden en que se tocaron: es el del reparto');
+      expect(e.elegidas, ['0002', '0003']);
+      expect(e.mezcla, isFalse);
       expect(e.monedaElegida, 'bcv');
-      expect(e.seCobraAparte(f['0001']!), isTrue);
       e.dispose();
     });
 
@@ -442,20 +442,27 @@ void pruebasDeLaNegociacion() {
   });
 
   group('Las pantallas del cobro por negociación (27 oct 2026)', () {
-    testWidgets('primero las facturas: la de la otra negociación se cobra aparte, y a BCV solo bolívares', (tester) async {
-      await hastaLasFacturas(tester, api: Api(cliente: servidorCobro(facturas: facturasNegociadas())));
+    testWidgets('primero las facturas: se pueden combinar negociaciones (con banner de Desglose), y a BCV solo bolívares', (tester) async {
+      await hastaLasFacturas(tester, api: Api(cliente: servidorCobro(facturas: facturasNegociadas(), usdt: 50)));
       expect(find.text('Divisa'), findsOneWidget);
       expect(find.text('BCV'), findsOneWidget);
-      expect(find.text('Se cobra aparte'), findsNothing, reason: 'sin nada elegido, todas se pueden');
+      expect(find.text('Se cobra aparte'), findsNothing);
       expect(botonActivo(tester, 'Siguiente'), isFalse, reason: 'sin factura no se sigue');
 
       await tester.tap(find.text('0002'));
       await tester.pumpAndSettle();
-      expect(find.text('Se cobra aparte'), findsOneWidget, reason: 'la 0001 se vendió en divisa');
+      expect(find.text('Se cobra aparte'), findsNothing, reason: 'ya no se bloquea combinar negociaciones');
       expect(find.text('1 factura · \$100,00'), findsOneWidget);
+
       await tester.tap(find.text('0001'));
       await tester.pumpAndSettle();
-      expect(find.text('1 factura · \$100,00'), findsOneWidget, reason: 'la de divisa no se marca');
+      expect(find.text('2 facturas · \$300,00'), findsOneWidget);
+      expect(find.byKey(const ValueKey('cobro_banner_mezcla')), findsOneWidget);
+
+      // Desmarca la 0001 para probar flujo BCV + factura antigua sin negociación (0003).
+      await tester.tap(find.text('0001'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('cobro_banner_mezcla')), findsNothing);
 
       await tester.ensureVisible(find.text('0003', skipOffstage: false));
       await tester.pumpAndSettle();
@@ -480,7 +487,7 @@ void pruebasDeLaNegociacion() {
       await hastaLasFacturas(tester, api: Api(cliente: servidorCobro(facturas: facturasNegociadas(), usdt: 50, esCobranza: true)));
       await tester.tap(find.text('0001'));
       await tester.pumpAndSettle();
-      expect(find.text('Se cobra aparte'), findsOneWidget, reason: 'la 0002 se vendió a BCV');
+      expect(find.text('Se cobra aparte'), findsNothing);
       await tester.tap(find.text('Siguiente'));
       await tester.pumpAndSettle();
       expect(find.textContaining('se cobra en divisa, o en bolívares a la tasa USDT'), findsOneWidget);

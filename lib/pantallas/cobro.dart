@@ -122,6 +122,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
   final _iva = TextEditingController();
   final _nota = TextEditingController();
   final _montoFactura = TextEditingController();
+  final _ctrlDesglose = <String, TextEditingController>{};
+  final _focoDesglose = <String, FocusNode>{};
   final _picker = ImagePicker();
   Timer? _esperaBuscar;
   String? _editando;
@@ -165,10 +167,35 @@ class _CobroPantallaState extends State<CobroPantalla> {
     _e.removeListener(_alCambiar);
     _e.dispose();
     _esperaBuscar?.cancel();
-    for (final c in [_buscar, _monto, _otraTasa, _ref, _iva, _nota, _montoFactura]) {
+    for (final c in [_buscar, _monto, _otraTasa, _ref, _iva, _nota, _montoFactura, ..._ctrlDesglose.values]) {
       c.dispose();
     }
+    for (final f in _focoDesglose.values) {
+      f.dispose();
+    }
     super.dispose();
+  }
+
+  /// Sincroniza los controladores por línea del desglose sin robar foco ni cursor del campo activo,
+  /// dejando `text = ''` cuando el monto de la línea es `0` (nunca `'0,00'`).
+  void _sincronizarCamposDesglose({String? exceptoClave, bool forzarTodos = false}) {
+    if (!_e.esDesglose) return;
+    final lns = _e.lineasDelDesglose();
+    for (final l in lns) {
+      final ctrl = _ctrlDesglose.putIfAbsent(
+        l.clave,
+        () => TextEditingController(text: leerMonto(l.bsTxt) > 0.004 ? l.bsTxt : ''),
+      );
+      final foco = _focoDesglose.putIfAbsent(l.clave, FocusNode.new);
+      if (!forzarTodos && (l.clave == exceptoClave || foco.hasFocus)) continue;
+      final esperado = leerMonto(l.bsTxt) > 0.004 ? l.bsTxt : '';
+      if (ctrl.text != esperado) {
+        ctrl.value = TextEditingValue(
+          text: esperado,
+          selection: TextSelection.collapsed(offset: esperado.length),
+        );
+      }
+    }
   }
 
   void _alCambiar() {
@@ -196,6 +223,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       if (_e.tasaTipo == 'otra' && _e.tasa > 0) {
         _otraTasa.text = _e.tasa.toStringAsFixed(4).replaceFirst('.', ',');
       }
+      _sincronizarCamposDesglose(forzarTodos: true);
       setState(() => _abriendo = false);
       if (ok) _ir(2);
       return;
@@ -232,6 +260,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
     _ref.text = _e.ref;
     _iva.text = _e.iva;
     _nota.text = _e.nota;
+    _sincronizarCamposDesglose(forzarTodos: true);
     if (mounted) {
       setState(() {
         _abriendo = false;
@@ -248,7 +277,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
       _pila.add(_paso);
       _paso = paso;
     });
-    if (paso == 3) _e.ajustarALaNegociacion();
+    if (paso == 3) {
+      _e.ajustarALaNegociacion();
+      _sincronizarCamposDesglose(forzarTodos: true);
+    }
     if (paso == 5) _e.bancoPorDefecto();
     if (paso == 7) _e.revisar();
   }
@@ -275,7 +307,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
       _paso = destino;
     });
     // El servidor dijo que el método no vale para esas facturas: en «Cómo pagó» ya no sale, y hay que elegir otro.
-    if (destino == 3) _e.ajustarALaNegociacion();
+    if (destino == 3) {
+      _e.ajustarALaNegociacion();
+      _sincronizarCamposDesglose(forzarTodos: true);
+    }
   }
 
   bool _atras() {
@@ -455,6 +490,9 @@ class _CobroPantallaState extends State<CobroPantalla> {
     _nota.clear();
     _buscar.clear();
     _otraTasa.clear();
+    for (final c in _ctrlDesglose.values) {
+      c.clear();
+    }
   }
 
   Future<void> _misCobros() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => MisCobrosPantalla(estado: _e, chats: widget.chats)));
@@ -1042,16 +1080,41 @@ class _CobroPantallaState extends State<CobroPantalla> {
     if (e.facturas.isEmpty) {
       return const _VacioCob(texto: 'Sin facturas pendientes. Un cobro sin factura se registra en CxC2.', grande: true);
     }
+    final resNeg = e.resumenNegociacion;
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(4, 0, 4, 10),
           child: Text(
-            'Toca las facturas que paga. Si son varias, el pago llena primero la que toques primero y lo que sobra pasa a la siguiente.',
+            'Toca las facturas que paga. Si combinas facturas en Divisa y a BCV en un mismo pago en bolívares, en el siguiente paso harás el Desglose de pago.',
             style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave), height: 1.4),
           ),
         ),
+        if (resNeg.mezcla)
+          Container(
+            key: const ValueKey('cobro_banner_mezcla'),
+            margin: const EdgeInsets.only(bottom: 10),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(
+              color: pal.claro(cobAzulT),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: pal.claro(cobAzul).withValues(alpha: 0.25)),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, size: 18, color: pal.oscuro(cobAzul)),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Seleccionaste facturas con distintas negociaciones (Divisa ${cobUsd(resNeg.deudaDivisa)} · BCV ${cobUsd(resNeg.deudaBcv)}). Se cobrarán en bolívares con Desglose de pago (BCV + USDT).',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: pal.oscuro(cobAzul), height: 1.38),
+                  ),
+                ),
+              ],
+            ),
+          ),
         for (final f in e.facturas) _facturaParaElegir(f),
       ],
     );
@@ -1061,14 +1124,12 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final e = _e;
     final orden = e.elegidas.indexOf(f.numero);
     final marcada = orden >= 0;
-    final aparte = e.seCobraAparte(f);
     final puede = e.sePuedeTocar(f);
     final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
     final chipNeg = _chipNegociacion(f);
     final chips = <Widget>[
       if (e.esMultiCliente && f.clienteNombre.isNotEmpty) Pastilla(f.clienteNombre, fondo: cobAzulT, letra: cobAzul),
       if (chipNeg != null) chipNeg,
-      if (aparte) const Pastilla('Se cobra aparte', fondo: Color(0xFFEEF1F5), letra: cobSuave),
       ..._chipsDeLaFactura(f),
       if (f.ambigua) const Pastilla('Número repetido: regístrala en CxC2', fondo: cobRojoT, letra: cobRojo),
     ];
@@ -1155,7 +1216,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
   /// La etiqueta de la negociación de la venta, o null si no trae (o el servidor no manda la tabla).
   Widget? _chipNegociacion(FacturaCobro f) {
     final moneda = f.moneda;
-    if (!_e.negociacion.containsKey(moneda)) return null;
+    if (_e.negociacion.isEmpty || moneda == null) return null;
+    if (moneda != 'mixta' && !_e.negociacion.containsKey(moneda)) return null;
     if (moneda == 'mixta') {
       final det = f.cupoBcv != null && f.cupoDivisa != null
           ? ' · BCV ${cobUsd(f.cupoBcv!)} / Div ${cobUsd(f.cupoDivisa!)}'
@@ -1190,7 +1252,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
       children: [
         const _TituloCob('Cómo pagó'),
         // El método lo manda la negociación de las facturas elegidas: solo salen los que deja.
-        if (neg == 'divisa' || neg == 'bcv' || neg == 'mixta') _AvisoNegociacion(moneda: neg!),
+        if (neg == 'divisa' || neg == 'bcv' || neg == 'mixta' || neg == 'mezcla') _AvisoNegociacion(moneda: neg!),
         // «Usar remanente» (11 nov 2026): solo a quien lo tiene, de primero y a lo ancho, con cuánto hay.
         if (rem != null) ...[
           _TileRemanente(disponible: rem.disponible, activa: e.esRemanente, alTocar: _usarRemanente),
@@ -1209,7 +1271,10 @@ class _CobroPantallaState extends State<CobroPantalla> {
                     texto: m.texto,
                     icono: _iconoMetodo(m.metodo, m.divisa),
                     activa: e.metodo == m.metodo && e.divisa == m.divisa,
-                    alTocar: () => e.elegirMetodo(m.metodo, m.divisa),
+                    alTocar: () async {
+                      await e.elegirMetodo(m.metodo, m.divisa);
+                      if (mounted) _sincronizarCamposDesglose(forzarTodos: true);
+                    },
                   ),
                 ),
             ],
@@ -1223,13 +1288,23 @@ class _CobroPantallaState extends State<CobroPantalla> {
         children: [metodos, _detalleRemanente(rem)],
       );
     }
+    if (e.esDesglose) {
+      _sincronizarCamposDesglose();
+    }
+    final dg = e.esDesglose ? e.datosDesglose : null;
     final tiposTasa = [if (!e.soloUsdt) 'bcv', 'usdt', if (e.esCobranza) 'otra'];
     final hoy = e.hoy;
     final ayer = e.ayer;
     final fechaFija = e.esEfectivo && !e.esCobranza;
-    final eq = e.esBs
-        ? (e.montoNumero > 0 ? (e.tasa > 0 ? '${bolivares(e.montoNumero)} = ${cobUsd(e.totalUsd)}' : 'elige la tasa') : 'Se puede pegar desde el mensaje del banco.')
-        : (e.montoNumero > 0 ? cobUsd(e.montoNumero) : 'Se puede pegar desde el mensaje del banco.');
+    final eq = e.esDesglose
+        ? (e.montoNumero > 0
+            ? '${bolivares(e.montoNumero)} = ${cobUsd(dg!.totalUsd)}'
+            : 'Escribe primero el monto total del pago en bolívares.')
+        : (e.esBs
+            ? (e.montoNumero > 0
+                ? (e.tasa > 0 ? '${bolivares(e.montoNumero)} = ${cobUsd(e.totalUsd)}' : 'elige la tasa')
+                : 'Se puede pegar desde el mensaje del banco.')
+            : (e.montoNumero > 0 ? cobUsd(e.montoNumero) : 'Se puede pegar desde el mensaje del banco.'));
     return ListView(
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
@@ -1246,14 +1321,15 @@ class _CobroPantallaState extends State<CobroPantalla> {
               const SizedBox(width: 10),
               Expanded(
                 child: TextField(
+                  key: const ValueKey('cobro_monto_input'),
                   controller: _monto,
                   keyboardType: const TextInputType.numberWithOptions(decimal: true),
                   textAlign: TextAlign.right,
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()]),
+                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: pal.oscuro(cobTinta), fontFeatures: const [FontFeature.tabularFigures()]),
                   decoration: const InputDecoration(border: InputBorder.none, hintText: '0,00'),
                   onChanged: (t) {
-                    e.monto = t;
-                    e.cambio();
+                    e.actualizarMontoPrincipal(t);
+                    _sincronizarCamposDesglose();
                   },
                 ),
               ),
@@ -1264,20 +1340,27 @@ class _CobroPantallaState extends State<CobroPantalla> {
         if (e.esBs) ...[
           const SizedBox(height: 16),
           const _TituloCob('Tasa'),
-          // 27 oct 2026: lo vendido en divisa y pagado en bolívares va a la USDT o más, así que la BCV no sale (ni su
-          // aviso de «no hay tasa», que hablaría de algo que no está en pantalla).
-          Row(
-            children: [
-              for (final t in tiposTasa) ...[
-                if (t != tiposTasa.first) const SizedBox(width: 8),
-                Expanded(child: _tileTasa(t)),
+          if (!e.obligaDesglose)
+            Row(
+              children: [
+                for (final t in tiposTasa) ...[
+                  if (t != tiposTasa.first) const SizedBox(width: 8),
+                  Expanded(child: _tileTasa(t)),
+                ],
               ],
-            ],
-          ),
-          for (final t in [if (!e.soloUsdt) 'bcv', 'usdt'])
+            ),
+          if (e.puedeDesglosar) ...[
+            if (!e.obligaDesglose) const SizedBox(height: 10),
+            _botonDesglose(),
+          ],
+          if (e.esDesglose && dg != null) ...[
+            const SizedBox(height: 10),
+            _tarjetaDesglose(dg),
+          ],
+          for (final t in [if (!e.soloUsdt || e.obligaDesglose || e.esDesglose) 'bcv', 'usdt'])
             if (e.tasas[t] != null && !e.tasas[t]!.ok && e.tasas[t]!.motivo.isNotEmpty)
               _AlertaCob(texto: e.tasas[t]!.motivo, tono: 'ambar'),
-          if (e.tasaTipo == 'otra')
+          if (!e.obligaDesglose && e.tasaTipo == 'otra')
             Container(
               height: 52,
               margin: const EdgeInsets.only(top: 10),
@@ -1309,9 +1392,11 @@ class _CobroPantallaState extends State<CobroPantalla> {
             if (v == 'hoy') {
               e.otraFecha = false;
               await e.ponerFecha(hoy);
+              if (mounted) _sincronizarCamposDesglose(forzarTodos: true);
             } else if (v == 'ayer') {
               e.otraFecha = false;
               await e.ponerFecha(ayer);
+              if (mounted) _sincronizarCamposDesglose(forzarTodos: true);
             } else {
               final ini = DateTime.tryParse(e.minima) ?? DateTime.now().subtract(const Duration(days: 7));
               final fin = DateTime.tryParse(hoy) ?? DateTime.now();
@@ -1325,6 +1410,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
               if (d == null) return;
               e.otraFecha = true;
               await e.ponerFecha('${d.year}-${'${d.month}'.padLeft(2, '0')}-${'${d.day}'.padLeft(2, '0')}');
+              if (mounted) _sincronizarCamposDesglose(forzarTodos: true);
             }
           },
         ),
@@ -1421,6 +1507,511 @@ class _CobroPantallaState extends State<CobroPantalla> {
           const SizedBox(width: 12),
           Text(cobUsd(o.monto),
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: pal.oscuro(cobTinta), fontFeatures: const [FontFeature.tabularFigures()])),
+        ],
+      ),
+    );
+  }
+
+  /// Botón destacado para activar o desactivar el Desglose de pago (`BCV + USDT`).
+  Widget _botonDesglose() {
+    final e = _e;
+    final activa = e.esDesglose;
+    final fijo = e.obligaDesglose;
+    final habilitado = e.ambasTasasOk;
+    return Opacity(
+      opacity: habilitado ? 1 : 0.45,
+      child: Material(
+        key: const ValueKey('cobro_btn_desglose'),
+        color: activa ? pal.claro(cobAzulT) : pal.tarjeta,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: activa ? cobAzul : cobLinea, width: activa ? 2 : 1.5),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: !fijo && habilitado
+              ? () {
+                  e.alternarDesglose();
+                  _sincronizarCamposDesglose(forzarTodos: true);
+                }
+              : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 58),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              child: Row(
+                children: [
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: activa ? cobAzul : pal.claro(cobFondo),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Icon(
+                      Icons.call_split_rounded,
+                      size: 19,
+                      color: activa ? Colors.white : pal.oscuro(cobTexto),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Text(
+                              'Desglose de pago · BCV + USDT',
+                              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          fijo
+                              ? 'Divide cuántos Bs van a cada factura según su negociación'
+                              : 'Dividir un único pago en Bs entre las facturas elegidas',
+                          style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave), height: 1.25),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!fijo) ...[
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: activa ? cobAzul : pal.claro(cobAzulT),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        activa ? 'Quitar' : 'Usar',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                          color: activa ? Colors.white : pal.oscuro(cobAzul),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Tarjeta «Divide los Bs entre las facturas» cuando `tasaTipo == 'desglose'`.
+  Widget _tarjetaDesglose(DatosDesgloseCobro dg) {
+    final e = _e;
+    final m = e.montoNumero;
+    return Container(
+      key: const ValueKey('cobro_tarjeta_desglose'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: pal.tarjeta,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: cobLinea, width: 1.5),
+        boxShadow: _sombra,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              Text(
+                'Divide los Bs entre las facturas',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta)),
+              ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _miniBotonAccion(
+                    key: const ValueKey('cobro_desg_auto'),
+                    texto: 'Automático',
+                    alTocar: m > 0
+                        ? () {
+                            e.repartirDesgloseAutomatico();
+                            _sincronizarCamposDesglose(forzarTodos: true);
+                          }
+                        : null,
+                  ),
+                  _miniBotonAccion(
+                    key: const ValueKey('cobro_desg_partes'),
+                    texto: 'Partes iguales',
+                    alTocar: m > 0
+                        ? () {
+                            e.repartirDesglosePartesIguales();
+                            _sincronizarCamposDesglose(forzarTodos: true);
+                          }
+                        : null,
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              Pastilla(
+                'BCV ${dg.bcvOk ? formatoMonto(dg.tasaBcv) : '—'}',
+                fondo: cobBcvT,
+                letra: cobBcv,
+              ),
+              Pastilla(
+                'USDT ${dg.usdtOk ? formatoMonto(dg.tasaUsdt) : '—'}',
+                fondo: cobDivisaT,
+                letra: cobDivisa,
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          for (var i = 0; i < dg.lineas.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _filaLineaDesglose(dg, dg.lineas[i]),
+          ],
+          const SizedBox(height: 10),
+          _pieEstadoDesglose(dg),
+        ],
+      ),
+    );
+  }
+
+  Widget _filaLineaDesglose(DatosDesgloseCobro dg, LineaDesgloseCobro l) {
+    final e = _e;
+    final m = e.montoNumero;
+    final esUsdt = l.tasa == 'usdt';
+    final tVal = esUsdt ? dg.tasaUsdt : dg.tasaBcv;
+    final reqBs = (l.topeUsd > 0 && tVal > 0) ? r2(l.topeUsd * tVal) : 0.0;
+    final otrosBs = r2(dg.sumaBs - l.bs);
+    final faltaParaEsta = m > 0 ? r2(m - otrosBs) : 0.0;
+    final mostrarResto = m > 0 && dg.diffBs.abs() > 0.05 && faltaParaEsta > 0.005 && (faltaParaEsta - l.bs).abs() > 0.05;
+    final ctrl = _ctrlDesglose.putIfAbsent(
+      l.clave,
+      () => TextEditingController(text: leerMonto(l.bsTxt) > 0.004 ? l.bsTxt : ''),
+    );
+    final foco = _focoDesglose.putIfAbsent(l.clave, FocusNode.new);
+    final chipNeg = switch (l.moneda) {
+      'divisa' => const Pastilla('Divisa', fondo: cobDivisaT, letra: cobDivisa),
+      'bcv' => const Pastilla('BCV', fondo: cobBcvT, letra: cobBcv),
+      _ => const Pastilla('Sin neg.', fondo: Color(0xFFEEF1F5), letra: cobSuave),
+    };
+
+    return Container(
+      key: ValueKey('desg_fila_${l.clave}'),
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: pal.claro(esUsdt ? const Color(0xFFFAF8FF) : const Color(0xFFF6FBFD)),
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: pal.claro(esUsdt ? cobDivisa : cobBcv).withValues(alpha: 0.26)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Factura ${l.etiqueta}',
+                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta)),
+                  ),
+                  chipNeg,
+                  if (e.esMultiCliente && l.factura.clienteNombre.isNotEmpty)
+                    Pastilla(l.factura.clienteNombre, fondo: cobAzulT, letra: cobAzul),
+                ],
+              ),
+              Text(
+                'Saldo: ${cobUsd(l.topeUsd)}${reqBs > 0 ? ' ≈ ${bolivares(reqBs)}' : ''}',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: pal.oscuro(cobSuave),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            runSpacing: 6,
+            children: [
+              if (l.fijaTasa)
+                Text(
+                  esUsdt
+                      ? 'Tasa USDT (${dg.usdtOk ? formatoMonto(dg.tasaUsdt) : '—'}) · fija en Divisa'
+                      : 'Tasa BCV (${dg.bcvOk ? formatoMonto(dg.tasaBcv) : '—'}) · fija en BCV',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: pal.oscuro(esUsdt ? cobDivisa : cobBcv),
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: pal.claro(const Color(0xFFE7EBF2)),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _chipSelectorTasaLinea(
+                          key: ValueKey('desg_tasa_${l.clave}_bcv'),
+                          etiqueta: 'BCV ${dg.bcvOk ? formatoMonto(dg.tasaBcv) : '—'}',
+                          activa: !esUsdt,
+                          colorActivo: cobBcv,
+                          alTocar: () {
+                            e.cambiarTasaLineaDesglose(l.clave, 'bcv');
+                            _sincronizarCamposDesglose(forzarTodos: true);
+                          },
+                        ),
+                        const SizedBox(width: 2),
+                        _chipSelectorTasaLinea(
+                          key: ValueKey('desg_tasa_${l.clave}_usdt'),
+                          etiqueta: 'USDT ${dg.usdtOk ? formatoMonto(dg.tasaUsdt) : '—'}',
+                          activa: esUsdt,
+                          colorActivo: cobDivisa,
+                          alTocar: () {
+                            e.cambiarTasaLineaDesglose(l.clave, 'usdt');
+                            _sincronizarCamposDesglose(forzarTodos: true);
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  if (reqBs > 0)
+                    _miniBotonAccion(
+                      key: ValueKey('desg_cubrir_${l.clave}'),
+                      texto: 'Cubrir',
+                      alTocar: m > 0
+                          ? () {
+                              e.cubrirLineaDesglose(l.clave);
+                              _sincronizarCamposDesglose(forzarTodos: true);
+                            }
+                          : null,
+                    ),
+                  if (mostrarResto)
+                    _miniBotonAccion(
+                      key: ValueKey('desg_resto_${l.clave}'),
+                      texto: 'Poner resto (${bolivares(faltaParaEsta)})',
+                      alTocar: () {
+                        e.ponerRestoLineaDesglose(l.clave);
+                        _sincronizarCamposDesglose(forzarTodos: true);
+                      },
+                    ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Container(
+                  height: 46,
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: pal.tarjeta,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: cobLinea, width: 1.4),
+                  ),
+                  child: Row(
+                    children: [
+                      Text('Bs', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: pal.oscuro(cobSuave))),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          key: ValueKey('desg_campo_${l.clave}'),
+                          controller: ctrl,
+                          focusNode: foco,
+                          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                          textAlign: TextAlign.right,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: pal.oscuro(cobTinta),
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                          decoration: const InputDecoration(
+                            border: InputBorder.none,
+                            hintText: '0,00',
+                            isDense: true,
+                          ),
+                          onChanged: (t) {
+                            e.editarLineaDesglose(l.clave, t);
+                            _sincronizarCamposDesglose(exceptoClave: l.clave);
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '= ${cobUsd(l.usd)}',
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w800,
+                  color: pal.oscuro(esUsdt ? cobDivisa : cobBcv),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _chipSelectorTasaLinea({
+    required Key key,
+    required String etiqueta,
+    required bool activa,
+    required Color colorActivo,
+    required VoidCallback alTocar,
+  }) {
+    return Material(
+      key: key,
+      color: activa ? pal.tarjeta : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: alTocar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          child: Text(
+            etiqueta,
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: activa ? FontWeight.w800 : FontWeight.w600,
+              color: pal.oscuro(activa ? colorActivo : cobSuave),
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _miniBotonAccion({required Key key, required String texto, required VoidCallback? alTocar}) {
+    final apagado = alTocar == null;
+    return Opacity(
+      opacity: apagado ? 0.45 : 1,
+      child: Material(
+        key: key,
+        color: pal.claro(cobAzulT),
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: alTocar,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Text(
+              texto,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: pal.oscuro(cobAzul),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _pieEstadoDesglose(DatosDesgloseCobro dg) {
+    final m = _e.montoNumero;
+    if (m <= 0) {
+      return Text(
+        'Escribe primero cuánto pagó en total (arriba) para dividirlo entre las facturas.',
+        style: TextStyle(fontSize: 12.5, color: pal.oscuro(cobSuave)),
+      );
+    }
+    if (!dg.cuadraBs) {
+      final faltaTxt = dg.diffBs > 0
+          ? 'faltan ${bolivares(dg.diffBs)}'
+          : 'te pasaste por ${bolivares(dg.diffBs.abs())}';
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(color: pal.claro(cobRojoT), borderRadius: BorderRadius.circular(10)),
+        child: Row(
+          children: [
+            Icon(Icons.warning_amber_rounded, size: 17, color: pal.oscuro(cobRojo)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Asignaste ${bolivares(dg.sumaBs)} de ${bolivares(m)} ($faltaTxt).',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: pal.oscuro(cobRojo),
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final partes = <String>[
+      if (dg.bcvBs > 0.005) '${cobUsd(dg.bcvUsd)} BCV',
+      if (dg.usdtBs > 0.005) '${cobUsd(dg.usdtUsd)} USDT',
+    ];
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(color: pal.claro(cobVerdeT), borderRadius: BorderRadius.circular(10)),
+      child: Row(
+        children: [
+          Icon(Icons.check_circle_rounded, size: 17, color: pal.oscuro(cobVerde)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'Total aplicado: ${cobUsd(dg.totalUsd)}${partes.isNotEmpty ? ' (${partes.join(' + ')})' : ''}',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: pal.oscuro(cobVerde),
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -1633,10 +2224,12 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final e = _e;
     final conRem = e.esRemanente;
     final elegidas = [for (final n in e.elegidas) ...e.facturas.where((f) => f.numero == n)];
-    final r = e.reparto;
-    final repartido = r.rep.fold<double>(0, (a, x) => a + x.monto);
+    final rt = e.repartoConTramos;
+    final dg = e.esDesglose ? e.datosDesglose : null;
+    final repartido = rt.rep.fold<double>(0, (a, x) => a + x.monto);
     final total = e.paraFacturas;
-    final porNumero = {for (final x in r.rep) x.numero: x.monto};
+    final porNumero = {for (final x in rt.rep) x.numero: x.monto};
+    final itemPorNumero = {for (final x in rt.rep) x.numero: x};
     final rem = e.remanenteDisponible;
     final leQuedan = rem == null ? 0.0 : r2(rem.disponible - e.totalRemanente);
     return ListView(
@@ -1663,7 +2256,30 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text('Pagó ${cobUsd(e.totalUsd)}', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta))),
-                    if (e.conIva && e.ivaUsd > 0) Text('IVA ${cobUsd(e.ivaUsd)} · para facturas ${cobUsd(total)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                    if (e.esDesglose && dg != null) ...[
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          Pastilla(
+                            'USDT ${cobUsd(rt.bolsaUsdt)} (${bolivares(dg.usdtBs)})',
+                            fondo: cobDivisaT,
+                            letra: cobDivisa,
+                          ),
+                          Pastilla(
+                            'BCV ${cobUsd(rt.bolsaBcv)} (${bolivares(dg.bcvBs)})',
+                            fondo: cobBcvT,
+                            letra: cobBcv,
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (e.conIva && e.ivaUsd > 0)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text('IVA ${cobUsd(e.ivaUsd)} · para facturas ${cobUsd(total)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+                      ),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       child: ClipRRect(
@@ -1672,8 +2288,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
                       ),
                     ),
                     Text(
-                      r.rep.isEmpty ? 'Todavía no elegiste ninguna factura' : (r.sobra < 0.005 ? 'Repartido completo' : 'Repartido ${cobUsd(repartido)} · quedan ${cobUsd(r.sobra)}'),
-                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(r.rep.isNotEmpty && r.sobra < 0.005 ? cobVerde : cobTexto)),
+                      rt.rep.isEmpty ? 'Todavía no elegiste ninguna factura' : (rt.sobra < 0.005 ? 'Repartido completo' : 'Repartido ${cobUsd(repartido)} · quedan ${cobUsd(rt.sobra)}'),
+                      style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.oscuro(rt.rep.isNotEmpty && rt.sobra < 0.005 ? cobVerde : cobTexto)),
                     ),
                   ],
                 ),
@@ -1689,13 +2305,21 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   ? (elegidas.length > 1
                       ? 'El remanente llena primero la primera factura que elegiste y lo que queda pasa a la siguiente. Puedes cambiar cuánto va a cada una.'
                       : 'Puedes usar menos: cambia cuánto va a la factura.')
-                  : (elegidas.length > 1
-                      ? 'El pago llena primero la primera factura que elegiste y lo que sobra pasa a la siguiente. Puedes cambiar cuánto va a cada una.'
-                      : 'Puedes cambiar cuánto va a la factura.'),
+                  : (e.esDesglose
+                      ? 'Cada factura recibe los bolívares y la tasa que asignaste en el desglose.'
+                      : (elegidas.length > 1
+                          ? 'El pago llena primero la primera factura que elegiste y lo que sobra pasa a la siguiente. Puedes cambiar cuánto va a cada una.'
+                          : 'Puedes cambiar cuánto va a la factura.')),
               style: TextStyle(fontSize: 13.5, color: pal.oscuro(cobSuave), height: 1.4),
             ),
           ),
-        for (final f in elegidas) _facturaDelReparto(f, porNumero[f.numero] ?? 0),
+        for (final f in elegidas)
+          _facturaDelReparto(
+            f,
+            porNumero[f.numero] ?? 0,
+            tramo: itemPorNumero[f.numero],
+            dg: dg,
+          ),
         if (!conRem) ..._casillasDelPago(),
       ],
     );
@@ -1877,16 +2501,45 @@ class _CobroPantallaState extends State<CobroPantalla> {
   }
 
   /// Una factura del reparto: cuánto recibe y lo que le queda. No se toca entera (ya no se marca aquí), solo sus
-  /// enlaces: cambiar el monto, quitarla del cobro o ver qué compró.
-  Widget _facturaDelReparto(FacturaCobro f, double monto) {
+  /// enlaces: cambiar el monto (o editar desglose en Bs), quitarla del cobro o ver qué compró.
+  Widget _facturaDelReparto(
+    FacturaCobro f,
+    double monto, {
+    ({String numero, double monto, double bcv, double usdt})? tramo,
+    DatosDesgloseCobro? dg,
+  }) {
     final recibe = monto > 0;
     final queda = r2(f.disponible - monto);
-    final editando = _editando == f.numero;
+    final editando = !_e.esDesglose && _editando == f.numero;
     final vence = f.diasVencida > 0 ? 'vencida ${f.diasVencida} d' : (f.vence.isEmpty ? '' : 'vence ${cobDiaMes(f.vence)}');
     final chipNeg = _chipNegociacion(f);
+    final lnsDesg = dg == null
+        ? const <LineaDesgloseCobro>[]
+        : [for (final l in dg.lineas) if (l.numero == f.numero && l.bs > 0.004) l];
     final chips = <Widget>[
       if (_e.esMultiCliente && f.clienteNombre.isNotEmpty) Pastilla(f.clienteNombre, fondo: cobAzulT, letra: cobAzul),
       if (chipNeg != null) chipNeg,
+      if (_e.esDesglose) ...[
+        if (lnsDesg.isNotEmpty)
+          for (final l in lnsDesg)
+            Pastilla(
+              '${bolivares(l.bs)} · ${l.tasa == 'usdt' ? 'USDT' : 'BCV'}',
+              fondo: const Color(0xFFEEF1F5),
+              letra: cobTexto,
+            )
+        else if (tramo != null) ...[
+          if (tramo.bcv > 0.004 && tramo.usdt > 0.004)
+            Pastilla(
+              'BCV ${cobUsd(tramo.bcv)} + USDT ${cobUsd(tramo.usdt)}',
+              fondo: const Color(0xFFEEF1F5),
+              letra: cobTexto,
+            )
+          else if (tramo.usdt > 0.004)
+            const Pastilla('Tasa USDT', fondo: Color(0xFFEEF1F5), letra: cobTexto)
+          else if (tramo.bcv > 0.004)
+            const Pastilla('Tasa BCV', fondo: Color(0xFFEEF1F5), letra: cobTexto),
+        ],
+      ],
       ..._chipsDeLaFactura(f),
     ];
     final tonoMonto = recibe ? cobTinta : cobAmbar;
@@ -1964,15 +2617,24 @@ class _CobroPantallaState extends State<CobroPantalla> {
               padding: const EdgeInsets.only(left: 26),
               child: Wrap(
                 children: [
+                  if (_e.esDesglose)
+                    TextButton(
+                      onPressed: () => _saltarA(3),
+                      child: const Text('Editar desglose en Bs'),
+                    )
+                  else
+                    TextButton(
+                      onPressed: () => setState(() {
+                        _editando = f.numero;
+                        _montoFactura.text = formatoMonto(monto);
+                      }),
+                      child: const Text('Cambiar monto'),
+                    ),
                   TextButton(
-                    onPressed: () => setState(() {
-                      _editando = f.numero;
-                      _montoFactura.text = formatoMonto(monto);
-                    }),
-                    child: const Text('Cambiar monto'),
-                  ),
-                  TextButton(
-                    onPressed: () => _e.quitar(f.numero),
+                    onPressed: () {
+                      _e.quitar(f.numero);
+                      _sincronizarCamposDesglose(forzarTodos: true);
+                    },
                     child: const Text('Quitar'),
                   ),
                   TextButton(onPressed: () => verFacturaCobro(context, _e, f.numero, contacto: f.contactId), child: const Text('Ver qué compró')),
@@ -1988,7 +2650,8 @@ class _CobroPantallaState extends State<CobroPantalla> {
 
   Widget _pasoRevisar() {
     final e = _e;
-    final r = e.reparto;
+    final rt = e.repartoConTramos;
+    final dg = e.esDesglose ? e.datosDesglose : null;
     final rev = e.revision;
     final conRem = e.esRemanente;
     final metodo = metodosCobro.where((m) => m.metodo == e.metodo && m.divisa == e.divisa).firstOrNull;
@@ -1997,10 +2660,14 @@ class _CobroPantallaState extends State<CobroPantalla> {
     final vieneDe = conRem ? (e.remanenteDisponible?.origen ?? const <OrigenRemanente>[]).take(2).map((o) => o.texto).where((t) => t.isNotEmpty).join('\n') : '';
     final filas = <(String, String)>[
       ('Cómo pagó', como),
+      if (dg != null && dg.usdtBs > 0.005)
+        ('Tramo Divisa', '${bolivares(dg.usdtBs)} a USDT ${formatoMonto(dg.tasaUsdt)} (${cobUsd(dg.usdtUsd)})'),
+      if (dg != null && dg.bcvBs > 0.005)
+        ('Tramo BCV', '${bolivares(dg.bcvBs)} a BCV ${formatoMonto(dg.tasaBcv)} (${cobUsd(dg.bcvUsd)})'),
       if (e.ivaUsd > 0) ('IVA incluido', '${cobUsd(e.ivaUsd)} · no se abona a la factura'),
       if (e.metodo == 'transferencia' || e.esBinance) ('Referencia', e.ref),
       if (!conRem) ('Fecha del pago', cobDiaMes(e.fecha)),
-      if (r.sobra >= 0.005) ('Sobran', '${cobUsd(r.sobra)} · ${e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'}'),
+      if (rt.sobra >= 0.005) ('Sobran', '${cobUsd(rt.sobra)} · ${e.sobrante == '1' ? 'a favor del cliente' : 'sin asignar'}'),
       if (vieneDe.isNotEmpty) ('Viene de', vieneDe),
       (
         'Comprobante',
@@ -2039,8 +2706,14 @@ class _CobroPantallaState extends State<CobroPantalla> {
                 ),
               ],
               const SizedBox(height: 2),
-              Text(cobUsd(e.pagado), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: [FontFeature.tabularFigures()])),
-              if (e.esBs) Text('${bolivares(e.montoNumero)} · ${(e.tasaTipo ?? '').toUpperCase()} ${formatoMonto(e.tasa)}', style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave))),
+              Text(cobUsd(e.pagado), style: TextStyle(fontSize: 28, fontWeight: FontWeight.w800, color: pal.oscuro(cobTinta), fontFeatures: const [FontFeature.tabularFigures()])),
+              if (e.esBs)
+                Text(
+                  dg != null
+                      ? '${bolivares(e.montoNumero)} · Desglose BCV + USDT'
+                      : '${bolivares(e.montoNumero)} · ${(e.tasaTipo ?? '').toUpperCase()} ${formatoMonto(e.tasa)}',
+                  style: TextStyle(fontSize: 13, color: pal.oscuro(cobSuave)),
+                ),
               const Divider(height: 22),
               for (final f in filas)
                 Padding(
@@ -2054,7 +2727,7 @@ class _CobroPantallaState extends State<CobroPantalla> {
                   ),
                 ),
               const Divider(height: 22),
-              for (final x in r.rep)
+              for (final x in rt.rep)
                 Padding(
                   padding: const EdgeInsets.symmetric(vertical: 3),
                   child: Row(
@@ -2064,6 +2737,13 @@ class _CobroPantallaState extends State<CobroPantalla> {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text('Factura ${x.numero}', style: TextStyle(fontSize: 14, color: pal.oscuro(cobTexto))),
+                            if (dg != null && (x.bcv > 0.004 || x.usdt > 0.004))
+                              Text(
+                                x.bcv > 0.004 && x.usdt > 0.004
+                                    ? 'BCV ${cobUsd(x.bcv)} · USDT ${cobUsd(x.usdt)}'
+                                    : (x.usdt > 0.004 ? 'Tasa USDT' : 'Tasa BCV'),
+                                style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave)),
+                              ),
                             if (e.esMultiCliente && (facPorNum[x.numero]?.clienteNombre.isNotEmpty ?? false))
                               Text(facPorNum[x.numero]!.clienteNombre, style: TextStyle(fontSize: 12, color: pal.oscuro(cobSuave))),
                           ],
@@ -2672,19 +3352,21 @@ class _AlertaCob extends StatelessWidget {
 class _AvisoNegociacion extends StatelessWidget {
   const _AvisoNegociacion({required this.moneda});
 
-  /// `'divisa'`, `'bcv'` o `'mixta'`.
+  /// `'divisa'`, `'bcv'`, `'mixta'` o `'mezcla'`.
   final String moneda;
 
   @override
   Widget build(BuildContext context) {
-    final divisa = moneda == 'divisa' || moneda == 'mixta';
+    final esMezcla = moneda == 'mezcla';
     final mixta = moneda == 'mixta';
-    final letra = pal.oscuro(divisa ? cobDivisa : cobBcv);
+    final divisa = moneda == 'divisa' || mixta;
+    final fondo = esMezcla ? cobAzulT : (divisa ? cobDivisaT : cobBcvT);
+    final letra = pal.oscuro(esMezcla ? cobAzul : (divisa ? cobDivisa : cobBcv));
     const negrita = TextStyle(fontWeight: FontWeight.w800);
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(color: pal.claro(divisa ? cobDivisaT : cobBcvT), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(color: pal.claro(fondo), borderRadius: BorderRadius.circular(12)),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -2693,23 +3375,35 @@ class _AvisoNegociacion extends StatelessWidget {
           Expanded(
             child: Text.rich(
               TextSpan(
-                children: mixta
+                children: esMezcla
                     ? const [
-                        TextSpan(text: 'Se vendió con '),
-                        TextSpan(text: 'pago múltiple', style: negrita),
-                        TextSpan(text: ': el tramo BCV se cobra en bolívares a tasa BCV y el tramo Divisa en divisa o en bolívares a tasa USDT.'),
+                        TextSpan(text: 'Seleccionaste facturas en '),
+                        TextSpan(text: 'Divisa', style: negrita),
+                        TextSpan(text: ' y a '),
+                        TextSpan(text: 'BCV', style: negrita),
+                        TextSpan(text: ': se cobra en bolívares usando '),
+                        TextSpan(text: 'Desglose de pago', style: negrita),
+                        TextSpan(text: ' (tramo a tasa USDT + tramo a tasa BCV).'),
                       ]
-                    : (divisa
+                    : (mixta
                         ? const [
-                            TextSpan(text: 'Se vendió '),
-                            TextSpan(text: 'en divisa', style: negrita),
-                            TextSpan(text: ': se cobra en divisa, o en bolívares a la tasa USDT.'),
+                            TextSpan(text: 'Factura de '),
+                            TextSpan(text: 'pago múltiple (BCV + Divisa)', style: negrita),
+                            TextSpan(text: ': puedes cobrar un tramo o activar '),
+                            TextSpan(text: 'Desglose de pago', style: negrita),
+                            TextSpan(text: ' para cubrir ambos en un único pago en Bs.'),
                           ]
-                        : const [
-                            TextSpan(text: 'Se vendió '),
-                            TextSpan(text: 'a BCV', style: negrita),
-                            TextSpan(text: ': se cobra en bolívares, por transferencia a un banco nacional o en efectivo.'),
-                          ]),
+                        : (divisa
+                            ? const [
+                                TextSpan(text: 'Se vendió '),
+                                TextSpan(text: 'en divisa', style: negrita),
+                                TextSpan(text: ': se cobra en divisa, o en bolívares a la tasa USDT.'),
+                              ]
+                            : const [
+                                TextSpan(text: 'Se vendió '),
+                                TextSpan(text: 'a BCV', style: negrita),
+                                TextSpan(text: ': se cobra en bolívares, por transferencia a un banco nacional o en efectivo.'),
+                              ])),
               ),
               style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: letra, height: 1.35),
             ),

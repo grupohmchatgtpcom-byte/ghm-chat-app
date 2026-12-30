@@ -27,8 +27,10 @@ import '../ui/camara.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/ficha_credito_cliente.dart';
 import '../ui/ficha_tarjetas.dart' show compartirPdf, porcentajeVe;
+import '../ui/foto_producto.dart';
 import '../ui/historia_factura.dart';
 import '../ui/tema.dart';
+import 'cobro_mis.dart' show abrirFichaDeCobro;
 import 'ficha_pedido.dart';
 import 'visita_nueva.dart';
 import 'visor_imagenes.dart';
@@ -3063,18 +3065,27 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                 ],
                 const SizedBox(height: 12),
                 Text(esPedido ? 'Lo que se pidió' : 'Lo que se facturó', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
+                const SizedBox(height: 6),
                 for (final l in lineas)
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.symmetric(vertical: 6),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        FotoProducto(aTexto(l['imagen']), lado: 48, nombre: aTexto(l['producto'])),
+                        const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(aTexto(l['producto']), style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: pal.tinta)),
-                              Text('${cantidad(l['cantidad'])} ${aTexto(l['unidad'])} × ${_plata(l['precio'], moneda)}', style: TextStyle(fontSize: 12, color: pal.gris)),
+                              Text(
+                                [
+                                  if (aTexto(l['sku']).isNotEmpty) aTexto(l['sku']),
+                                  '${cantidad(l['cantidad'])} ${aTexto(l['unidad'])} × ${_plata(l['precio'], moneda)}',
+                                ].join(' · '),
+                                style: TextStyle(fontSize: 12, color: pal.gris),
+                              ),
                               if (aNum(l['descuento']) > 0.004)
                                 Text(
                                   'Descuento −${_plata(l['descuento'], moneda)}${l['descuento_pct'] == null || aNum(l['descuento_pct']) <= 0 ? '' : ' (${porcentajeVe(aNum(l['descuento_pct']))})'}',
@@ -3083,7 +3094,16 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                             ],
                           ),
                         ),
-                        Text(_plata(l['subtotal'], moneda), style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
+                        const SizedBox(width: 8),
+                        Text(
+                          _plata(l['subtotal'], moneda),
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: pal.tinta,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -3101,7 +3121,10 @@ class _HojaDocumentoState extends State<_HojaDocumento> {
                   const SizedBox(height: 14),
                   Text('Movimientos e historial', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),
                   const SizedBox(height: 8),
-                  ...panelHistoriaFactura(historiaItems),
+                  ...panelHistoriaFactura(
+                    historiaItems,
+                    alAbrirCobro: (cid) => abrirFichaDeCobro(context, widget.api, cid),
+                  ),
                 ] else if (pagos.isNotEmpty) ...[
                   const SizedBox(height: 12),
                   Text('Qué se ha abonado', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: pal.tinta)),

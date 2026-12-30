@@ -335,6 +335,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
   /// Mi panel se pide al abrir su pestaña por primera vez, no al arrancar, y se pone al día cada vez que se vuelve a
   /// ella ([_vecesPanel]).
   final _visitadas = <int>{0};
+  int _vecesContactos = 0;
   int _vecesPanel = 0;
 
   void _elegir(int i, List<_Pestana> pestanas) {
@@ -344,6 +345,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
       return;
     }
     setState(() {
+      if (i == 1 && _actual != 1) _vecesContactos++;
       if (i == 2 && _actual != 2) _vecesPanel++;
       _visitadas.add(i);
       _actual = i;
@@ -416,6 +418,7 @@ class _InicioPantallaState extends State<InicioPantalla> with WidgetsBindingObse
                           puedeCrearPrivado: app.arranque?.crearPrivado ?? false,
                           alAbrir: _abrir,
                           comoPestana: true,
+                          vez: _vecesContactos,
                         )),
                         if (_visitadas.contains(2))
                           sobreLaBarra(MiPanelPantalla(vez: _vecesPanel))

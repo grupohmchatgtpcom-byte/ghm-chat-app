@@ -9,6 +9,7 @@ import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/cache_offline.dart';
 import '../api/cobros_offline.dart';
+import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/montos.dart';
 import '../modelos/util.dart';
 
@@ -294,11 +295,143 @@ class RemanenteCobro {
   final Map<String, double> cubre;
 }
 
-/// El reparto del pago entre las facturas elegidas, en el orden en que se tocaron (`calcularReparto`).
+/// Resumen de las negociaciones de las facturas actualmente elegidas en el Paso 2.
+class ResumenNegociacionCobro {
+  const ResumenNegociacionCobro({
+    required this.tieneBcv,
+    required this.tieneDivisa,
+    required this.tieneMixta,
+    required this.tieneLibre,
+    required this.deudaBcv,
+    required this.deudaDivisa,
+    required this.deudaLibre,
+    required this.cuantas,
+    required this.mezcla,
+    required this.puedeDesglosar,
+  });
+
+  final bool tieneBcv;
+  final bool tieneDivisa;
+  final bool tieneMixta;
+  final bool tieneLibre;
+  final double deudaBcv;
+  final double deudaDivisa;
+  final double deudaLibre;
+  final int cuantas;
+
+  /// Combinación de `bcv` + `divisa`, o `mixta` junto a otras facturas: obliga pago en Bs con Desglose.
+  final bool mezcla;
+  bool get obligaDesglose => mezcla;
+  final bool puedeDesglosar;
+}
+
+/// Una fila del Desglose de pago (`BCV + USDT`) en bolívares por factura (o por tramo en factura `mixta`).
+class LineaDesgloseCobro {
+  const LineaDesgloseCobro({
+    required this.clave,
+    required this.numero,
+    required this.factura,
+    required this.etiqueta,
+    required this.moneda,
+    required this.tasa,
+    required this.fijaTasa,
+    required this.topeUsd,
+    required this.bsTxt,
+    this.bs = 0,
+    this.tasaValor = 0,
+    this.usd = 0,
+  });
+
+  /// `<numero>` en facturas simples, o `<numero>__usdt` / `<numero>__bcv` en facturas `mixta`.
+  final String clave;
+  final String numero;
+  final FacturaCobro factura;
+  final String etiqueta;
+
+  /// `'divisa'`, `'bcv'` o `null` (factura antigua sin negociación).
+  final String? moneda;
+
+  /// `'bcv'` o `'usdt'`.
+  final String tasa;
+
+  /// `true` cuando la tasa está bloqueada (facturas en `divisa` o tramos de una factura `mixta`).
+  final bool fijaTasa;
+
+  /// Saldo cubrible en USD de esta factura/tramo.
+  final double topeUsd;
+
+  /// Texto actual del campo Bs (`''` cuando es 0).
+  final String bsTxt;
+  final double bs;
+  final double tasaValor;
+  final double usd;
+
+  LineaDesgloseCobro conCalculo({required double bs, required double tasaValor, required double usd}) => LineaDesgloseCobro(
+        clave: clave,
+        numero: numero,
+        factura: factura,
+        etiqueta: etiqueta,
+        moneda: moneda,
+        tasa: tasa,
+        fijaTasa: fijaTasa,
+        topeUsd: topeUsd,
+        bsTxt: bsTxt,
+        bs: bs,
+        tasaValor: tasaValor,
+        usd: usd,
+      );
+}
+
+/// Totales calculados en vivo del Desglose de pago (`BCV + USDT`).
+class DatosDesgloseCobro {
+  const DatosDesgloseCobro({
+    required this.bcvOk,
+    required this.usdtOk,
+    required this.tasaBcv,
+    required this.usdtDia,
+    required this.tasaUsdt,
+    required this.montoBs,
+    required this.bcvBs,
+    required this.usdtBs,
+    required this.bcvUsd,
+    required this.usdtUsd,
+    required this.totalUsd,
+    required this.sumaBs,
+    required this.diffBs,
+    required this.cuadraBs,
+    required this.tasaEfectiva,
+    required this.bajoUsdt,
+    required this.lineas,
+  });
+
+  final bool bcvOk;
+  final bool usdtOk;
+  final double tasaBcv;
+  final double usdtDia;
+  final double tasaUsdt;
+  final double montoBs;
+  final double bcvBs;
+  final double usdtBs;
+  final double bcvUsd;
+  final double usdtUsd;
+  final double totalUsd;
+  final double sumaBs;
+  final double diffBs;
+  final bool cuadraBs;
+  final double tasaEfectiva;
+  final bool bajoUsdt;
+  final List<LineaDesgloseCobro> lineas;
+}
+
+/// Formatea un monto de campo en Bs dejando cadena vacía (`''`) cuando es `0`.
+String fmtCampoCobro(double n) => n > 0.004 ? formatoMonto(n) : '';
+
+/// El reparto del pago entre las facturas elegidas, conservando el orden en que se tocaron (`calcularReparto`).
 ///
+/// Las facturas con monto manual (`manual.containsKey(n)`) reservan primero su monto del total antes que las
+/// automáticas, para que una factura grande anterior no deje en `$0,00` lo escrito manualmente en otra posterior.
 /// Con remanente ([cubre], 11 nov 2026) no hay un total escrito: cada factura recibe hasta lo que el remanente le cubre
-/// y lo que gasta una ya no está para la siguiente (`parte` es la fracción del remanente que queda, como la web). No
-/// sobra nada: el total es la suma del reparto. Una factura que no viene en [cubre] no recibe nada.
+/// y lo que gasta una ya no está para la siguiente (`parte` es la fracción del remanente que queda, como la web).
 ({List<({String numero, double monto})> rep, double sobra}) calcularReparto(
   List<FacturaCobro> facturas,
   double total,
@@ -308,12 +441,23 @@ class RemanenteCobro {
 }) {
   final porNumero = {for (final f in facturas) f.numero: f};
   final conRemanente = cubre != null;
+  final orden = <String>[
+    for (final n in elegidas)
+      if (porNumero[n] != null && !porNumero[n]!.ambigua) n,
+  ];
+  final prioridad = conRemanente
+      ? orden
+      : <String>[
+          for (final n in orden)
+            if (manual.containsKey(n)) n,
+          for (final n in orden)
+            if (!manual.containsKey(n)) n,
+        ];
   var resto = total;
   var parte = 1.0;
-  final rep = <({String numero, double monto})>[];
-  for (final n in elegidas) {
-    final f = porNumero[n];
-    if (f == null || f.ambigua) continue;
+  final asignado = <String, double>{};
+  for (final n in prioridad) {
+    final f = porNumero[n]!;
     var tope = math.max(0.0, r2(f.disponible - (f.reservaDesc2 ? f.desc2 : 0)));
     final m = manual[n];
     if (m != null) tope = math.min(f.disponible, m);
@@ -321,7 +465,7 @@ class RemanenteCobro {
     if (conRemanente) tope = math.min(tope, (cubreN * parte * 100 + 1e-6).floorToDouble() / 100);
     final aplica = r2(math.max(0.0, conRemanente ? tope : math.min(resto, tope)));
     if (aplica > 0.004) {
-      rep.add((numero: n, monto: aplica));
+      asignado[n] = aplica;
       if (conRemanente) {
         parte = math.max(0.0, parte - aplica / cubreN);
       } else {
@@ -329,6 +473,10 @@ class RemanenteCobro {
       }
     }
   }
+  final rep = <({String numero, double monto})>[
+    for (final n in orden)
+      if ((asignado[n] ?? 0) > 0.004) (numero: n, monto: asignado[n]!),
+  ];
   return (rep: rep, sobra: conRemanente ? 0.0 : math.max(0.0, r2(resto)));
 }
 
@@ -368,6 +516,13 @@ class CobroEstado extends ChangeNotifier {
   String? tasaTipo;
   double tasa = 0;
   Map<String, TasaCobro> tasas = const {};
+
+  /// Estado del Desglose de pago (`BCV + USDT`) por factura en bolívares.
+  final desgloseLineas = <String, ({String bs, String tasa})>{};
+  bool desgloseManual = false;
+  String? desgloseAncla;
+  String desgloseUsdtTasa = '';
+
   String fecha = '';
   bool otraFecha = false;
   String? banco;
@@ -430,6 +585,9 @@ class CobroEstado extends ChangeNotifier {
 
   bool get esBs => metodo == 'transferencia' || metodo == 'efectivo_bs';
 
+  /// Si está activo el Desglose de pago (`BCV + USDT`) para un único cobro en bolívares.
+  bool get esDesglose => esBs && tasaTipo == 'desglose';
+
   /// El efectivo (Bs o dólares) va con la fecha de hoy, salvo para cobranza.
   bool get esEfectivo => metodo == 'efectivo_bs' || (metodo == 'divisa' && divisa == 'dolares');
 
@@ -455,14 +613,21 @@ class CobroEstado extends ChangeNotifier {
   List<int> get pasos => [1, 2, 3, if (!esRemanente) 4, if (conDatos) 5, 6, 7];
 
   double get montoNumero => leerMonto(monto);
-  double get totalUsd => esBs ? (tasa > 0 ? r2(montoNumero / tasa) : 0) : montoNumero;
+  double get totalUsd {
+    if (!esBs) return montoNumero;
+    if (esDesglose) return datosDesglose.totalUsd;
+    return tasa > 0 ? r2(montoNumero / tasa) : 0;
+  }
 
   /// Con remanente no hay IVA: no entra dinero. Soporta entrada en USD o en Bs cuando el método es en Bs.
   double get ivaUsd {
     if (!conIva || esRemanente) return 0;
     final v = leerMonto(iva);
     if (v <= 0) return 0;
-    if (ivaMoneda == 'bs' && esBs) return tasa > 0 ? r2(v / tasa) : 0;
+    if (ivaMoneda == 'bs' && esBs) {
+      final t = esDesglose ? datosDesglose.tasaEfectiva : tasa;
+      return t > 0 ? r2(v / t) : 0;
+    }
     return v;
   }
 
@@ -485,11 +650,51 @@ class CobroEstado extends ChangeNotifier {
   double get paraFacturas => r2(totalUsd - math.min(ivaUsd, totalUsd));
   bool get ivaDemasiado => conIva && !esRemanente && ivaUsd >= totalUsd - 0.004 && ivaUsd > 0;
 
+  /// Reparto con detalle de tramos (`bcv` y `usdt`) cuando `esDesglose` está activo.
+  ({List<({String numero, double monto, double bcv, double usdt})> rep, double sobra, double bolsaBcv, double bolsaUsdt})
+      get repartoConTramos {
+    if (esRemanente) {
+      final base = calcularReparto(facturas, 0, elegidas, manual, cubre: remanenteDisponible?.cubre ?? const {});
+      return (
+        rep: [for (final x in base.rep) (numero: x.numero, monto: x.monto, bcv: 0.0, usdt: 0.0)],
+        sobra: base.sobra,
+        bolsaBcv: 0.0,
+        bolsaUsdt: 0.0,
+      );
+    }
+    if (esDesglose) {
+      final dg = datosDesglose;
+      final pag = dg.totalUsd;
+      final iv = math.min(ivaUsd, pag);
+      final neto = r2(pag - iv);
+      var bolsaBcv = dg.bcvUsd;
+      var bolsaUsdt = dg.usdtUsd;
+      if (iv > 0 && pag > 0) {
+        final factor = neto / pag;
+        bolsaBcv = r2(dg.bcvUsd * factor);
+        bolsaUsdt = math.max(0.0, r2(neto - bolsaBcv));
+      }
+      final res = _calcularRepartoDesglose(dg, bolsaBcv, bolsaUsdt);
+      return (rep: res.rep, sobra: res.sobra, bolsaBcv: bolsaBcv, bolsaUsdt: bolsaUsdt);
+    }
+    final base = calcularReparto(facturas, paraFacturas, elegidas, manual);
+    return (
+      rep: [for (final x in base.rep) (numero: x.numero, monto: x.monto, bcv: 0.0, usdt: 0.0)],
+      sobra: base.sobra,
+      bolsaBcv: 0.0,
+      bolsaUsdt: 0.0,
+    );
+  }
+
   /// Con remanente se reparte lo que cubre de cada factura (`rem.cubre`), sin un monto escrito; sin remanente que usar,
   /// no cubre nada.
-  ({List<({String numero, double monto})> rep, double sobra}) get reparto => esRemanente
-      ? calcularReparto(facturas, 0, elegidas, manual, cubre: remanenteDisponible?.cubre ?? const {})
-      : calcularReparto(facturas, paraFacturas, elegidas, manual);
+  ({List<({String numero, double monto})> rep, double sobra}) get reparto {
+    final rt = repartoConTramos;
+    return (
+      rep: [for (final x in rt.rep) (numero: x.numero, monto: x.monto)],
+      sobra: rt.sobra,
+    );
+  }
 
   /// Lo que se usa del remanente: la suma del reparto (no sobra nada).
   double get totalRemanente => r2(reparto.rep.fold<double>(0, (a, x) => a + x.monto));
@@ -515,38 +720,569 @@ class CobroEstado extends ChangeNotifier {
   /// La de Binance: mínimo 6 dígitos, solo números, sin tope (la regla de `CobroDelChat::validar` y de CxC2).
   bool get refBinanceValida => RegExp(r'^\d{6,}$').hasMatch(ref);
 
-  // ── La negociación de la venta (27 oct 2026) ──
+  // ── La negociación de la venta y Desglose de pago (BCV + USDT) ──
 
-  /// La negociación de las facturas elegidas (`monedaElegida` de la web): la de la primera que trae una, o null si
-  /// ninguna trae (las de antes) o el servidor no manda la tabla.
-  String? get monedaElegida {
+  /// Resumen de negociaciones entre las facturas elegidas.
+  ResumenNegociacionCobro get resumenNegociacion {
+    final porNumero = {for (final f in facturas) f.numero: f};
+    var tieneBcv = false;
+    var tieneDivisa = false;
+    var tieneMixta = false;
+    var tieneLibre = false;
+    var deudaBcv = 0.0;
+    var deudaDivisa = 0.0;
+    var deudaLibre = 0.0;
+    var cuantas = 0;
+
     for (final n in elegidas) {
-      final f = facturas.where((x) => x.numero == n).firstOrNull;
-      if (f != null && negociacion.containsKey(f.moneda)) return f.moneda;
+      final f = porNumero[n];
+      if (f == null || f.ambigua) continue;
+      cuantas++;
+      final cubrible = math.max(0.0, r2(f.disponible - (f.reservaDesc2 ? f.desc2 : 0)));
+      if (negociacion.isEmpty) {
+        tieneLibre = true;
+        deudaLibre = r2(deudaLibre + cubrible);
+        continue;
+      }
+      if (f.moneda == 'bcv') {
+        tieneBcv = true;
+        deudaBcv = r2(deudaBcv + cubrible);
+      } else if (f.moneda == 'divisa') {
+        tieneDivisa = true;
+        deudaDivisa = r2(deudaDivisa + cubrible);
+      } else if (f.moneda == 'mixta') {
+        tieneMixta = true;
+        final cBcv = math.max(0.0, f.cupoBcv ?? 0.0);
+        final cDiv = math.max(0.0, f.cupoDivisa ?? 0.0);
+        final parteBcv = math.min(cubrible, cBcv);
+        deudaBcv = r2(deudaBcv + parteBcv);
+        deudaDivisa = r2(
+          deudaDivisa + math.min(math.max(0.0, r2(cubrible - parteBcv)), cDiv > 0 ? cDiv : cubrible),
+        );
+      } else if (f.moneda != null && negociacion.containsKey(f.moneda)) {
+        tieneBcv = true;
+        deudaBcv = r2(deudaBcv + cubrible);
+      } else {
+        tieneLibre = true;
+        deudaLibre = r2(deudaLibre + cubrible);
+      }
     }
+    final mezcla = (tieneBcv && tieneDivisa) || (tieneMixta && cuantas > 1);
+    final puedeDesglosar = mezcla || tieneMixta || cuantas >= 2;
+    return ResumenNegociacionCobro(
+      tieneBcv: tieneBcv,
+      tieneDivisa: tieneDivisa,
+      tieneMixta: tieneMixta,
+      tieneLibre: tieneLibre,
+      deudaBcv: deudaBcv,
+      deudaDivisa: deudaDivisa,
+      deudaLibre: deudaLibre,
+      cuantas: cuantas,
+      mezcla: mezcla,
+      puedeDesglosar: puedeDesglosar,
+    );
+  }
+
+  bool get mezcla => resumenNegociacion.mezcla;
+  bool get obligaDesglose => resumenNegociacion.obligaDesglose;
+  bool get puedeDesglosar => resumenNegociacion.puedeDesglosar;
+  bool get ambasTasasOk => (tasas['bcv']?.ok ?? false) && (tasas['usdt']?.ok ?? false);
+
+  /// La negociación de las facturas elegidas (`'mezcla'`, `'mixta'`, `'divisa'`, `'bcv'`), o `null` si ninguna trae
+  /// negociación (las de antes) o el servidor no manda la tabla.
+  String? get monedaElegida {
+    if (negociacion.isEmpty) return null;
+    final r = resumenNegociacion;
+    if (r.mezcla) return 'mezcla';
+    if (r.tieneMixta) return 'mixta';
+    if (r.tieneDivisa) return 'divisa';
+    if (r.tieneBcv) return 'bcv';
     return null;
   }
 
-  /// Los métodos que deja la negociación de las elegidas; sin ella, los seis.
+  /// Los métodos que deja la negociación de las elegidas; en mezcla (`bcv` + `divisa`, o `mixta` con otras), solo
+  /// métodos en bolívares (`transferencia` y `efectivo_bs`); sin negociación, los seis.
   List<({String metodo, String? divisa, String texto})> get metodosPermitidos {
-    final vale = negociacion[monedaElegida];
+    final m = monedaElegida;
+    if (m == null) return metodosCobro;
+    if (m == 'mezcla') {
+      return metodosCobro.where((x) => x.metodo == 'transferencia' || x.metodo == 'efectivo_bs').toList();
+    }
+    final vale = negociacion[m] ?? (m == 'mixta' ? const ['divisa', 'transferencia', 'efectivo_bs'] : null);
     return vale == null ? metodosCobro : metodosCobro.where((x) => vale.contains(x.metodo)).toList();
   }
 
   bool get metodoPermitido => metodo != null && metodosPermitidos.any((x) => x.metodo == metodo && x.divisa == divisa);
 
-  /// Una factura de la OTRA negociación que la ya elegida: se cobra aparte, no se puede marcar en este cobro. Una
-  /// marcada no cuenta (si un borrador trae las dos, se puede desmarcar).
-  bool seCobraAparte(FacturaCobro f) {
-    final m = monedaElegida;
-    if (elegidas.contains(f.numero)) return false;
-    if (m == 'mixta') return true;
-    if (f.moneda == 'mixta' && elegidas.isNotEmpty) return true;
-    return m != null && negociacion.containsKey(f.moneda) && f.moneda != m;
+  /// Desde el Desglose de pago (`BCV + USDT`), las facturas de distintas negociaciones sí pueden marcarse juntas.
+  bool seCobraAparte(FacturaCobro f) => false;
+
+  /// Si tocarla la marca o la desmarca: solo quedan bloqueadas las ambiguas o sin saldo disponible (`<= 0.004`).
+  bool sePuedeTocar(FacturaCobro f) => elegidas.contains(f.numero) || f.elegible;
+
+  /// Construye y sincroniza las filas del Desglose de pago (`BCV + USDT`) para las facturas elegidas.
+  List<LineaDesgloseCobro> lineasDelDesglose() {
+    final porNumero = {for (final f in facturas) f.numero: f};
+    final r = resumenNegociacion;
+    final defLibre = (r.tieneBcv && !r.tieneDivisa) ? 'usdt' : 'bcv';
+    final out = <LineaDesgloseCobro>[];
+    final vivas = <String>{};
+
+    for (final n in elegidas) {
+      final f = porNumero[n];
+      if (f == null || f.ambigua) continue;
+      final cubrible = math.max(0.0, r2(f.disponible - (f.reservaDesc2 ? f.desc2 : 0)));
+      if (f.moneda == 'mixta') {
+        final cDiv = math.max(0.0, r2(f.cupoDivisa ?? cubrible));
+        final cBcv = math.max(0.0, r2(f.cupoBcv ?? math.max(0.0, cubrible - cDiv)));
+        final kU = '${n}__usdt';
+        final kB = '${n}__bcv';
+        final prevU = desgloseLineas[kU];
+        final prevB = desgloseLineas[kB];
+        desgloseLineas[kU] = (bs: prevU?.bs ?? '', tasa: 'usdt');
+        desgloseLineas[kB] = (bs: prevB?.bs ?? '', tasa: 'bcv');
+        vivas
+          ..add(kU)
+          ..add(kB);
+        out.add(LineaDesgloseCobro(
+          clave: kU,
+          numero: n,
+          factura: f,
+          etiqueta: '$n · Tramo Divisa',
+          moneda: 'divisa',
+          tasa: 'usdt',
+          fijaTasa: true,
+          topeUsd: math.min(f.disponible, cDiv > 0 ? cDiv : cubrible),
+          bsTxt: desgloseLineas[kU]!.bs,
+        ));
+        out.add(LineaDesgloseCobro(
+          clave: kB,
+          numero: n,
+          factura: f,
+          etiqueta: '$n · Tramo BCV',
+          moneda: 'bcv',
+          tasa: 'bcv',
+          fijaTasa: true,
+          topeUsd: math.min(f.disponible, cBcv > 0 ? cBcv : cubrible),
+          bsTxt: desgloseLineas[kB]!.bs,
+        ));
+      } else {
+        final k = n;
+        final defTasa = f.moneda == 'divisa' ? 'usdt' : (f.moneda == 'bcv' ? 'bcv' : defLibre);
+        final prev = desgloseLineas[k];
+        var tasaLinea = prev?.tasa ?? defTasa;
+        if (f.moneda == 'divisa') {
+          tasaLinea = 'usdt';
+        } else if (tasaLinea != 'bcv' && tasaLinea != 'usdt') {
+          tasaLinea = defTasa;
+        }
+        desgloseLineas[k] = (bs: prev?.bs ?? '', tasa: tasaLinea);
+        vivas.add(k);
+        out.add(LineaDesgloseCobro(
+          clave: k,
+          numero: n,
+          factura: f,
+          etiqueta: n,
+          moneda: f.moneda,
+          tasa: tasaLinea,
+          fijaTasa: f.moneda == 'divisa',
+          topeUsd: cubrible,
+          bsTxt: desgloseLineas[k]!.bs,
+        ));
+      }
+    }
+    desgloseLineas.removeWhere((k, _) => !vivas.contains(k));
+    return out;
   }
 
-  /// Si tocarla la marca o la desmarca: una marcada siempre se puede quitar.
-  bool sePuedeTocar(FacturaCobro f) => elegidas.contains(f.numero) || (f.elegible && !seCobraAparte(f));
+  /// Cálculos en vivo por línea y por tramo (`BCV` / `USDT`) con ajuste de redondeo al centavo (`±$0,01`).
+  DatosDesgloseCobro get datosDesglose {
+    final bcvOk = tasas['bcv']?.ok ?? false;
+    final usdtOk = tasas['usdt']?.ok ?? false;
+    final tasaBcv = bcvOk ? (tasas['bcv']?.valor ?? 0.0) : 0.0;
+    final usdtDia = usdtOk ? (tasas['usdt']?.valor ?? 0.0) : 0.0;
+    final usdtCustom = (esCobranza && desgloseUsdtTasa.trim().isNotEmpty) ? leerMonto(desgloseUsdtTasa) : 0.0;
+    final tasaUsdt = usdtCustom > 0 ? usdtCustom : usdtDia;
+    final montoBs = montoNumero;
+    final baseLineas = lineasDelDesglose();
+
+    var bcvBs = 0.0;
+    var usdtBs = 0.0;
+    final detalle = <LineaDesgloseCobro>[];
+    for (final l in baseLineas) {
+      final bs = leerMonto(l.bsTxt);
+      final t = l.tasa == 'usdt' ? tasaUsdt : tasaBcv;
+      final usd = (bs > 0 && t > 0) ? r2(bs / t) : 0.0;
+      if (l.tasa == 'usdt') {
+        usdtBs = r2(usdtBs + bs);
+      } else {
+        bcvBs = r2(bcvBs + bs);
+      }
+      detalle.add(l.conCalculo(bs: bs, tasaValor: t, usd: usd));
+    }
+
+    final bcvUsd = (bcvBs > 0 && tasaBcv > 0) ? r2(bcvBs / tasaBcv) : 0.0;
+    final usdtUsd = (usdtBs > 0 && tasaUsdt > 0) ? r2(usdtBs / tasaUsdt) : 0.0;
+
+    // Alinear diferencia de ±$0,01 al sumar 2+ líneas del mismo tramo para que cuadre al centavo con el tramo.
+    for (final tipo in const ['bcv', 'usdt']) {
+      final objetivo = tipo == 'usdt' ? usdtUsd : bcvUsd;
+      final idxs = <int>[
+        for (var i = 0; i < detalle.length; i++)
+          if (detalle[i].tasa == tipo && detalle[i].usd > 0) i,
+      ];
+      if (idxs.length > 1) {
+        final sumaTipo = r2(idxs.fold<double>(0, (a, i) => a + detalle[i].usd));
+        final diff = r2(objetivo - sumaTipo);
+        if (diff.abs() > 0.001 && diff.abs() <= 0.02 * idxs.length) {
+          final ultIdx = idxs.last;
+          final ult = detalle[ultIdx];
+          detalle[ultIdx] = ult.conCalculo(
+            bs: ult.bs,
+            tasaValor: ult.tasaValor,
+            usd: math.max(0.01, r2(ult.usd + diff)),
+          );
+        }
+      }
+    }
+
+    final totalUsdDesg = r2(bcvUsd + usdtUsd);
+    final sumaBs = r2(bcvBs + usdtBs);
+    final diffBs = r2(montoBs - sumaBs);
+    final cuadraBs = montoBs > 0 && diffBs.abs() <= 0.05;
+    final tasaEfectiva =
+        (totalUsdDesg > 0 && montoBs > 0) ? double.parse((montoBs / totalUsdDesg).toStringAsFixed(4)) : 0.0;
+    final refUsdtDia = tasas['usdt']?.valor ?? 0.0;
+    final bajoUsdt = usdtBs > 0.005 && refUsdtDia > 0 && tasaUsdt + 0.0001 < refUsdtDia;
+
+    return DatosDesgloseCobro(
+      bcvOk: bcvOk,
+      usdtOk: usdtOk,
+      tasaBcv: tasaBcv,
+      usdtDia: refUsdtDia,
+      tasaUsdt: tasaUsdt,
+      montoBs: montoBs,
+      bcvBs: bcvBs,
+      usdtBs: usdtBs,
+      bcvUsd: bcvUsd,
+      usdtUsd: usdtUsd,
+      totalUsd: totalUsdDesg,
+      sumaBs: sumaBs,
+      diffBs: diffBs,
+      cuadraBs: cuadraBs,
+      tasaEfectiva: tasaEfectiva,
+      bajoUsdt: bajoUsdt,
+      lineas: detalle,
+    );
+  }
+
+  double get desgloseBcvBs => datosDesglose.bcvBs;
+  double get desgloseUsdtBs => datosDesglose.usdtBs;
+  double get desgloseBcvUsd => datosDesglose.bcvUsd;
+  double get desgloseUsdtUsd => datosDesglose.usdtUsd;
+
+  /// Reparte automáticamente el monto total en Bs entre las líneas del desglose (proporcional si el pago es menor
+  /// que la deuda total en Bs, o cubriendo cada saldo).
+  void autobalancearDesglose({bool forzarInicial = false}) {
+    if (!esDesglose) return;
+    final lineas = lineasDelDesglose();
+    final m = montoNumero;
+    if (lineas.isEmpty) return;
+    if (m <= 0) {
+      if (forzarInicial || !desgloseManual) {
+        for (final l in lineas) {
+          desgloseLineas[l.clave] = (bs: '', tasa: l.tasa);
+        }
+      }
+      tasa = 0;
+      return;
+    }
+
+    final tBcv = (tasas['bcv']?.ok ?? false) ? (tasas['bcv']?.valor ?? 0.0) : 0.0;
+    final usdtDia = (tasas['usdt']?.ok ?? false) ? (tasas['usdt']?.valor ?? 0.0) : 0.0;
+    final usdtCustom = (esCobranza && desgloseUsdtTasa.trim().isNotEmpty) ? leerMonto(desgloseUsdtTasa) : 0.0;
+    final tUsdt = usdtCustom > 0 ? usdtCustom : usdtDia;
+    final todasVacias = lineas.every((l) => leerMonto(l.bsTxt) <= 0);
+
+    if (!forzarInicial && desgloseManual && !todasVacias) {
+      if (lineas.length == 2 && desgloseAncla != null && desgloseLineas.containsKey(desgloseAncla)) {
+        final ancla = desgloseAncla!;
+        final otra = lineas.where((l) => l.clave != ancla).firstOrNull;
+        final fijaVal = math.min(m, math.max(0.0, leerMonto(desgloseLineas[ancla]!.bs)));
+        desgloseLineas[ancla] = (bs: fmtCampoCobro(fijaVal), tasa: desgloseLineas[ancla]!.tasa);
+        if (otra != null) {
+          desgloseLineas[otra.clave] = (bs: fmtCampoCobro(math.max(0.0, r2(m - fijaVal))), tasa: otra.tasa);
+        }
+      }
+      tasa = datosDesglose.tasaEfectiva;
+      return;
+    }
+
+    final reqs = <double>[
+      for (final l in lineas)
+        () {
+          final t = l.tasa == 'usdt' ? tUsdt : tBcv;
+          return (l.topeUsd > 0 && t > 0) ? r2(l.topeUsd * t) : 0.0;
+        }(),
+    ];
+    final sumaReq = r2(reqs.fold<double>(0, (a, x) => a + x));
+    var restante = m;
+    for (var idx = 0; idx < lineas.length; idx++) {
+      final l = lineas[idx];
+      final double asig;
+      if (idx == lineas.length - 1) {
+        asig = math.max(0.0, r2(restante));
+      } else if (sumaReq > 0 && m <= sumaReq + 0.05) {
+        asig = math.min(restante, r2(m * (reqs[idx] / sumaReq)));
+      } else if (reqs[idx] > 0) {
+        asig = math.min(restante, reqs[idx]);
+      } else {
+        asig = r2(m / lineas.length);
+      }
+      desgloseLineas[l.clave] = (bs: fmtCampoCobro(asig), tasa: l.tasa);
+      restante = math.max(0.0, r2(restante - asig));
+    }
+    tasa = datosDesglose.tasaEfectiva;
+  }
+
+  /// Activa o desactiva el modo `Desglose de pago · BCV + USDT` (cuando `!obligaDesglose`).
+  void alternarDesglose() {
+    if (!esBs || obligaDesglose) return;
+    if (esDesglose) {
+      tasaTipo = soloUsdt ? 'usdt' : (tasaHabitual ?? 'bcv');
+      ajustarTasa();
+    } else {
+      if (!ambasTasasOk || !puedeDesglosar) return;
+      tasaTipo = 'desglose';
+      desgloseManual = false;
+      desgloseAncla = null;
+      autobalancearDesglose(forzarInicial: true);
+      ajustarTasa();
+    }
+    manual.clear();
+    sobrante = null;
+    cambio();
+  }
+
+  /// Actualiza el monto total (`Bs` o `$`) sincronizando en vivo las líneas del desglose si aplica.
+  void actualizarMontoPrincipal(String txt) {
+    monto = txt;
+    if (esDesglose) {
+      autobalancearDesglose(forzarInicial: false);
+      ajustarTasa();
+    }
+    sobrante = null;
+    cambio();
+  }
+
+  /// Edita el monto en Bs de una línea del desglose. Si hay exactamente 2 líneas, autocompleta la otra.
+  void editarLineaDesglose(String clave, String txt) {
+    final lns = lineasDelDesglose();
+    final actual = lns.where((x) => x.clave == clave).firstOrNull;
+    if (actual == null) return;
+    desgloseManual = true;
+    desgloseAncla = clave;
+    desgloseLineas[clave] = (bs: txt, tasa: actual.tasa);
+    final m = montoNumero;
+    if (m > 0 && lns.length == 2) {
+      final otra = lns.where((x) => x.clave != clave).firstOrNull;
+      if (otra != null) {
+        final valActual = leerMonto(txt);
+        final diff = math.max(0.0, r2(m - valActual));
+        desgloseLineas[otra.clave] = (bs: fmtCampoCobro(diff), tasa: otra.tasa);
+      }
+    }
+    manual.clear();
+    sobrante = null;
+    ajustarTasa();
+    cambio();
+  }
+
+  /// Cambia la tasa (`'bcv'` | `'usdt'`) de una línea no bloqueada del desglose.
+  void cambiarTasaLineaDesglose(String clave, String tipo) {
+    if (tipo != 'bcv' && tipo != 'usdt') return;
+    final lns = lineasDelDesglose();
+    final actual = lns.where((x) => x.clave == clave).firstOrNull;
+    if (actual == null || actual.fijaTasa || actual.tasa == tipo) return;
+    desgloseLineas[clave] = (bs: desgloseLineas[clave]?.bs ?? '', tasa: tipo);
+    manual.clear();
+    sobrante = null;
+    ajustarTasa();
+    cambio();
+  }
+
+  /// Botón rápido `Cubrir` en una línea del desglose (`min(montoTotalBs, r2(topeUsd * tasaLinea))`).
+  void cubrirLineaDesglose(String clave) {
+    final m = montoNumero;
+    if (m <= 0) return;
+    final dg = datosDesglose;
+    final l = dg.lineas.where((x) => x.clave == clave).firstOrNull;
+    if (l == null) return;
+    final tVal = l.tasa == 'usdt' ? dg.tasaUsdt : dg.tasaBcv;
+    final reqBs = (l.topeUsd > 0 && tVal > 0) ? math.min(m, r2(l.topeUsd * tVal)) : 0.0;
+    desgloseManual = true;
+    desgloseAncla = clave;
+    desgloseLineas[clave] = (bs: fmtCampoCobro(reqBs), tasa: l.tasa);
+    if (dg.lineas.length == 2) {
+      final otra = dg.lineas.where((x) => x.clave != clave).firstOrNull;
+      if (otra != null) {
+        desgloseLineas[otra.clave] = (bs: fmtCampoCobro(math.max(0.0, r2(m - reqBs))), tasa: otra.tasa);
+      }
+    }
+    manual.clear();
+    sobrante = null;
+    ajustarTasa();
+    cambio();
+  }
+
+  /// Botón rápido `Poner resto (Bs ...)` en una línea del desglose (`max(0, r2(montoTotalBs - otrosBs))`).
+  void ponerRestoLineaDesglose(String clave) {
+    final m = montoNumero;
+    if (m <= 0) return;
+    final lns = lineasDelDesglose();
+    final actual = lns.where((x) => x.clave == clave).firstOrNull;
+    if (actual == null) return;
+    final otros = r2(
+      lns.where((x) => x.clave != clave).fold<double>(0, (a, x) => a + leerMonto(x.bsTxt)),
+    );
+    desgloseManual = true;
+    desgloseAncla = clave;
+    desgloseLineas[clave] = (bs: fmtCampoCobro(math.max(0.0, r2(m - otros))), tasa: actual.tasa);
+    manual.clear();
+    sobrante = null;
+    ajustarTasa();
+    cambio();
+  }
+
+  /// Atajo `Automático` en la cabecera del desglose.
+  void repartirDesgloseAutomatico() {
+    if (montoNumero <= 0) return;
+    desgloseManual = false;
+    desgloseAncla = null;
+    autobalancearDesglose(forzarInicial: true);
+    manual.clear();
+    sobrante = null;
+    ajustarTasa();
+    cambio();
+  }
+
+  /// Atajo `Partes iguales` en la cabecera del desglose.
+  void repartirDesglosePartesIguales() {
+    final m = montoNumero;
+    if (m <= 0) return;
+    final lns = lineasDelDesglose();
+    if (lns.isEmpty) return;
+    var rest = m;
+    for (var i = 0; i < lns.length; i++) {
+      final l = lns[i];
+      final parte = i == lns.length - 1 ? math.max(0.0, r2(rest)) : r2(m / lns.length);
+      desgloseLineas[l.clave] = (bs: fmtCampoCobro(parte), tasa: l.tasa);
+      rest = math.max(0.0, r2(rest - parte));
+    }
+    desgloseManual = true;
+    desgloseAncla = lns.first.clave;
+    manual.clear();
+    sobrante = null;
+    ajustarTasa();
+    cambio();
+  }
+
+  ({List<({String numero, double monto, double bcv, double usdt})> rep, double sobra}) _calcularRepartoDesglose(
+    DatosDesgloseCobro dg,
+    double bolsaBcv,
+    double bolsaUsdt,
+  ) {
+    final porNumero = {for (final f in facturas) f.numero: f};
+    final factorBcv = dg.bcvUsd > 0 ? (bolsaBcv / dg.bcvUsd) : 1.0;
+    final factorUsdt = dg.usdtUsd > 0 ? (bolsaUsdt / dg.usdtUsd) : 1.0;
+
+    var remBcv = math.max(0.0, r2(bolsaBcv));
+    var remUsdt = math.max(0.0, r2(bolsaUsdt));
+    final asig = <String, ({double bcv, double usdt})>{};
+
+    if (dg.lineas.any((l) => l.usd > 0.004)) {
+      final porFac = <String, ({double bcv, double usdt})>{};
+      for (final l in dg.lineas) {
+        final ant = porFac[l.numero] ?? (bcv: 0.0, usdt: 0.0);
+        if (l.tasa == 'usdt') {
+          porFac[l.numero] = (bcv: ant.bcv, usdt: r2(ant.usdt + r2(l.usd * factorUsdt)));
+        } else {
+          porFac[l.numero] = (bcv: r2(ant.bcv + r2(l.usd * factorBcv)), usdt: ant.usdt);
+        }
+      }
+      for (final n in elegidas) {
+        final f = porNumero[n];
+        if (f == null || f.ambigua) continue;
+        var tope = math.max(0.0, r2(f.disponible - (f.reservaDesc2 ? f.desc2 : 0)));
+        if (manual[n] != null) tope = math.min(f.disponible, manual[n]!);
+        final ped = porFac[n] ?? (bcv: 0.0, usdt: 0.0);
+        var uBcv = 0.0;
+        var uUsdt = 0.0;
+        if (f.moneda == 'divisa') {
+          uUsdt = r2(math.min(remUsdt, math.min(tope, ped.usdt)));
+        } else if (f.moneda == 'mixta') {
+          final cBcv = f.cupoBcv != null ? math.max(0.0, f.cupoBcv!) : tope;
+          final cDiv = f.cupoDivisa != null ? math.max(0.0, f.cupoDivisa!) : tope;
+          uBcv = r2(math.min(math.min(remBcv, tope), math.min(cBcv, ped.bcv)));
+          uUsdt = r2(math.min(math.min(remUsdt, math.max(0.0, r2(tope - uBcv))), math.min(cDiv, ped.usdt)));
+        } else {
+          uBcv = r2(math.min(remBcv, math.min(tope, ped.bcv)));
+          uUsdt = r2(math.min(remUsdt, math.min(math.max(0.0, r2(tope - uBcv)), ped.usdt)));
+        }
+        remBcv = math.max(0.0, r2(remBcv - uBcv));
+        remUsdt = math.max(0.0, r2(remUsdt - uUsdt));
+        asig[n] = (bcv: uBcv, usdt: uUsdt);
+      }
+    } else {
+      final orden = [for (final n in elegidas) if (porNumero[n] != null && !porNumero[n]!.ambigua) n];
+      final conManual = [for (final n in orden) if (manual.containsKey(n)) n];
+      final sinManualStrict = [
+        for (final n in orden)
+          if (!manual.containsKey(n) &&
+              (porNumero[n]!.moneda == 'bcv' || porNumero[n]!.moneda == 'divisa' || porNumero[n]!.moneda == 'mixta'))
+            n,
+      ];
+      final sinManualLibre = [
+        for (final n in orden)
+          if (!manual.containsKey(n) && porNumero[n]!.moneda == null) n,
+      ];
+      for (final n in [...conManual, ...sinManualStrict, ...sinManualLibre]) {
+        final f = porNumero[n]!;
+        var tope = math.max(0.0, r2(f.disponible - (f.reservaDesc2 ? f.desc2 : 0)));
+        if (manual[n] != null) tope = math.min(f.disponible, manual[n]!);
+        var uBcv = 0.0;
+        var uUsdt = 0.0;
+        if (f.moneda == 'divisa') {
+          uUsdt = r2(math.min(remUsdt, tope));
+        } else if (f.moneda == 'bcv') {
+          uBcv = r2(math.min(remBcv, tope));
+        } else if (f.moneda == 'mixta') {
+          final cBcv = f.cupoBcv != null ? math.max(0.0, f.cupoBcv!) : tope;
+          final cDiv = f.cupoDivisa != null ? math.max(0.0, f.cupoDivisa!) : tope;
+          uBcv = r2(math.min(math.min(remBcv, tope), cBcv));
+          uUsdt = r2(math.min(math.min(remUsdt, math.max(0.0, r2(tope - uBcv))), cDiv));
+        } else {
+          uUsdt = r2(math.min(remUsdt, tope));
+          uBcv = r2(math.min(remBcv, math.max(0.0, r2(tope - uUsdt))));
+        }
+        remBcv = math.max(0.0, r2(remBcv - uBcv));
+        remUsdt = math.max(0.0, r2(remUsdt - uUsdt));
+        asig[n] = (bcv: uBcv, usdt: uUsdt);
+      }
+    }
+
+    final rep = <({String numero, double monto, double bcv, double usdt})>[];
+    for (final n in elegidas) {
+      final a = asig[n];
+      if (a == null) continue;
+      final aplica = r2(a.bcv + a.usdt);
+      if (aplica > 0.004) {
+        rep.add((numero: n, monto: aplica, bcv: a.bcv, usdt: a.usdt));
+      }
+    }
+    final sobra = math.max(0.0, r2(remBcv + remUsdt));
+    return (rep: rep, sobra: sobra);
+  }
 
   /// Lo vendido en divisa y pagado en bolívares va a la tasa USDT o más (27 oct 2026, `c235f73c` en la web): la BCV no
   /// sale y una escrita a mano no puede ser menor. Es la regla de la tasa, que la tabla `negociacion` no trae.
@@ -557,27 +1293,62 @@ class CobroEstado extends ChangeNotifier {
 
   /// Una tasa menor que la USDT del día con una factura en divisa: no deja seguir. Sin la USDT no se compara (tampoco
   /// el servidor, `MetodoPorNegociacion::errorDeTasa`).
-  bool get tasaBajoUsdt => soloUsdt && usdtDelDia > 0 && tasa > 0 && tasa + 0.0001 < usdtDelDia;
+  bool get tasaBajoUsdt => esDesglose
+      ? datosDesglose.bajoUsdt
+      : (soloUsdt && usdtDelDia > 0 && tasa > 0 && tasa + 0.0001 < usdtDelDia);
 
-  /// Con [soloUsdt], la BCV (la habitual de muchos clientes) pasa a la USDT.
+  /// Con [soloUsdt], la BCV (la habitual de muchos clientes) pasa a la USDT; con [obligaDesglose] en Bs, activa
+  /// automáticamente `tasaTipo = 'desglose'`.
   void _tasaDeLaNegociacion() {
+    if (esBs && obligaDesglose) {
+      if (tasaTipo != 'desglose') {
+        tasaTipo = 'desglose';
+        desgloseManual = false;
+        desgloseAncla = null;
+        autobalancearDesglose(forzarInicial: true);
+      }
+      ajustarTasa();
+      return;
+    }
+    if (esBs && tasaTipo == 'desglose' && !puedeDesglosar) {
+      tasaTipo = tasaHabitual ?? 'bcv';
+      ajustarTasa();
+    }
     if (soloUsdt && tasaTipo == 'bcv') {
       tasaTipo = 'usdt';
       ajustarTasa();
     }
   }
 
-  /// Al llegar a «Cómo pagó» (como `pasoMonto` de la web): un método que la negociación no deja (el último que se usó,
-  /// o uno de antes de volver atrás y cambiar las facturas) se quita, y hay que elegir; y en divisa pagado en
-  /// bolívares, la tasa BCV pasa a la USDT. El remanente no mira la negociación (no trae dinero nuevo), pero se quita
-  /// si el cliente ya no tiene nada disponible (un borrador, o el servidor que dijo que ya va en otro cobro).
+  /// Al llegar a «Cómo pagó» (como `pasoMonto` de la web): un método que la negociación no deja se quita (o si hay
+  /// mezcla y el método previo era `'divisa'`, cambia automáticamente a `'transferencia'`); con mezcla en Bs se activa
+  /// `tasaTipo = 'desglose'`, y en divisa pagado en bolívares la BCV pasa a la USDT.
   void ajustarALaNegociacion() {
-    if (esRemanente ? remanenteDisponible == null : (metodo != null && !metodoPermitido)) {
-      metodo = null;
-      divisa = null;
+    if (esRemanente) {
+      if (remanenteDisponible == null) {
+        metodo = null;
+        divisa = null;
+      }
+    } else if (metodo != null && !metodoPermitido) {
+      if (monedaElegida == 'mezcla' &&
+          metodo == 'divisa' &&
+          metodosPermitidos.any((x) => x.metodo == 'transferencia')) {
+        metodo = 'transferencia';
+        divisa = null;
+      } else {
+        metodo = null;
+        divisa = null;
+      }
     }
     if (!esBs && ivaMoneda == 'bs') ivaMoneda = 'usd';
     _tasaDeLaNegociacion();
+    if (esDesglose) {
+      final lns = lineasDelDesglose();
+      if (montoNumero > 0 && lns.every((l) => leerMonto(l.bsTxt) <= 0)) {
+        autobalancearDesglose(forzarInicial: true);
+      }
+      ajustarTasa();
+    }
     cambio();
   }
 
@@ -666,6 +1437,18 @@ class CobroEstado extends ChangeNotifier {
     manual
       ..clear()
       ..addAll({for (final e in aMapa(j['manual']).entries) e.key: aNum(e.value)});
+    desgloseLineas
+      ..clear()
+      ..addAll({
+        for (final e in aMapa(j['desglose_lineas']).entries)
+          e.key: (
+            bs: aTexto(aMapa(e.value)['bs']),
+            tasa: aTexto(aMapa(e.value)['tasa']) == 'usdt' ? 'usdt' : 'bcv',
+          ),
+      });
+    desgloseManual = aBool(j['desglose_manual']);
+    desgloseAncla = aTexto(j['desglose_ancla']).isEmpty ? null : aTexto(j['desglose_ancla']);
+    desgloseUsdtTasa = aTexto(j['desglose_usdt_tasa']);
     sobrante = aTexto(j['sobrante']).isEmpty ? null : aTexto(j['sobrante']);
     pagoConDescuento = aBool(j['pago_con_descuento']);
     nota = aTexto(j['nota']);
@@ -704,6 +1487,10 @@ class CobroEstado extends ChangeNotifier {
       clientes = [];
       cliente = ClienteCobro.fromJson(c);
       listo = await _cargarCliente(cliente!, conservar: true) == null;
+    }
+    if (listo && esDesglose) {
+      lineasDelDesglose();
+      ajustarTasa();
     }
     _avisar();
     return listo;
@@ -760,12 +1547,82 @@ class CobroEstado extends ChangeNotifier {
       elegidas
         ..clear()
         ..addAll(rep.map((x) => aTexto(x['numero'])).where((n) => n.isNotEmpty));
-      manual
-        ..clear()
-        ..addAll({
-          for (final x in rep)
-            if (aTexto(x['numero']).isNotEmpty && aNum(x['monto']) > 0) aTexto(x['numero']): aNum(x['monto']).toDouble(),
-        });
+      final desg = cob['desglose'] is Map ? aMapa(cob['desglose']) : null;
+      final tieneDesg = desg != null && (aNum(desg['bcv_bs']) > 0 || aNum(desg['usdt_bs']) > 0);
+      desgloseLineas.clear();
+      desgloseManual = false;
+      desgloseAncla = null;
+      desgloseUsdtTasa = '';
+      if (tieneDesg) {
+        tasaTipo = 'desglose';
+        final bcvObjetivo = r2(aNum(desg['bcv_bs']).toDouble());
+        final usdtObjetivo = r2(aNum(desg['usdt_bs']).toDouble());
+        final tB = aNum(desg['bcv_tasa']) > 0 ? aNum(desg['bcv_tasa']).toDouble() : (tasas['bcv']?.valor ?? 0.0);
+        final tU = aNum(desg['usdt_tasa']) > 0 ? aNum(desg['usdt_tasa']).toDouble() : (tasas['usdt']?.valor ?? 0.0);
+        if (esCobranza &&
+            aNum(desg['usdt_tasa']) > 0 &&
+            (aNum(desg['usdt_tasa']).toDouble() - (tasas['usdt']?.valor ?? 0.0)).abs() > 0.0001) {
+          desgloseUsdtTasa = formatoMonto(aNum(desg['usdt_tasa']));
+        }
+        final facsMap = {for (final f in facturas) f.numero: f};
+        final crudas = <({String clave, String tasa, double bs})>[];
+        for (final x in rep) {
+          final numFac = aTexto(x['numero']);
+          if (numFac.isEmpty) continue;
+          final f = facsMap[numFac];
+          final uB = aNum(x['bcv']).toDouble();
+          final uU = aNum(x['usdt']).toDouble();
+          if (f != null && f.moneda == 'mixta') {
+            final bsU = (uU > 0 && tU > 0) ? r2(uU * tU) : 0.0;
+            final bsB = (uB > 0 && tB > 0) ? r2(uB * tB) : 0.0;
+            crudas
+              ..add((clave: '${numFac}__usdt', tasa: 'usdt', bs: bsU))
+              ..add((clave: '${numFac}__bcv', tasa: 'bcv', bs: bsB));
+          } else {
+            final esU = (uU > 0 && uB <= 0.004) ? true : (uB > 0 ? false : (f?.moneda == 'divisa'));
+            final montoUsd = esU ? (uU > 0 ? uU : aNum(x['monto']).toDouble()) : (uB > 0 ? uB : aNum(x['monto']).toDouble());
+            final bsL = esU ? (tU > 0 ? r2(montoUsd * tU) : 0.0) : (tB > 0 ? r2(montoUsd * tB) : 0.0);
+            crudas.add((clave: numFac, tasa: esU ? 'usdt' : 'bcv', bs: bsL));
+          }
+        }
+        // Ajustar diferencia de redondeo por tramo contra bcv_bs / usdt_bs y luego contra cobro.monto.
+        final valores = [for (final c in crudas) c.bs];
+        for (final (tipo, obj, tRef) in [('usdt', usdtObjetivo, tU), ('bcv', bcvObjetivo, tB)]) {
+          if (obj <= 0) continue;
+          final idxs = [for (var i = 0; i < crudas.length; i++) if (crudas[i].tasa == tipo) i];
+          if (idxs.isEmpty) continue;
+          final idxsActivos = [for (final i in idxs) if (valores[i] > 0) i];
+          final ult = idxsActivos.isNotEmpty ? idxsActivos.last : idxs.last;
+          final sumaTramo = r2(idxs.fold<double>(0, (a, i) => a + valores[i]));
+          final tol = math.max(2.0, 0.02 * math.max(1.0, tRef) * idxs.length);
+          if ((obj - sumaTramo).abs() <= tol) {
+            valores[ult] = math.max(0.0, r2(valores[ult] + (obj - sumaTramo)));
+          }
+        }
+        if (mVal > 0 && crudas.isNotEmpty) {
+          final idxsActivos = [for (var i = 0; i < valores.length; i++) if (valores[i] > 0) i];
+          final ult = idxsActivos.isNotEmpty ? idxsActivos.last : valores.length - 1;
+          final sumaTot = r2(valores.fold<double>(0, (a, v) => a + v));
+          final tolTot = math.max(2.0, 0.02 * math.max(1.0, math.max(tB, tU)));
+          if ((mVal - sumaTot).abs() <= tolTot) {
+            valores[ult] = math.max(0.0, r2(valores[ult] + (mVal - sumaTot)));
+          }
+        }
+        for (var i = 0; i < crudas.length; i++) {
+          desgloseLineas[crudas[i].clave] = (bs: fmtCampoCobro(valores[i]), tasa: crudas[i].tasa);
+        }
+        desgloseManual = true;
+        desgloseAncla = crudas.isNotEmpty ? crudas.first.clave : null;
+        manual.clear();
+        tasa = datosDesglose.tasaEfectiva;
+      } else {
+        manual
+          ..clear()
+          ..addAll({
+            for (final x in rep)
+              if (aTexto(x['numero']).isNotEmpty && aNum(x['monto']) > 0) aTexto(x['numero']): aNum(x['monto']).toDouble(),
+          });
+      }
       sobrante = aTexto(cob['sobrante']).isEmpty ? null : aTexto(cob['sobrante']);
       pagoConDescuento = aBool(cob['pago_con_descuento']);
       nota = aTexto(cob['nota']);
@@ -813,6 +1670,12 @@ class CobroEstado extends ChangeNotifier {
         'billetes': {for (final e in billetes.entries) '${e.key}': e.value},
         'elegidas': elegidas,
         'manual': manual,
+        'desglose_lineas': {
+          for (final e in desgloseLineas.entries) e.key: {'bs': e.value.bs, 'tasa': e.value.tasa},
+        },
+        'desglose_manual': desgloseManual,
+        'desglose_ancla': desgloseAncla,
+        'desglose_usdt_tasa': desgloseUsdtTasa,
         'sobrante': sobrante,
         'pago_con_descuento': pagoConDescuento,
         'nota': nota,
@@ -934,6 +1797,11 @@ class CobroEstado extends ChangeNotifier {
     if (otro) {
       elegidas.clear();
       manual.clear();
+      desgloseLineas.clear();
+      desgloseManual = false;
+      desgloseAncla = null;
+      desgloseUsdtTasa = '';
+      if (tasaTipo == 'desglose') tasaTipo = null;
       sobrante = null;
     }
     final error = await _cargarCliente(c, conservar: !otro);
@@ -955,6 +1823,11 @@ class CobroEstado extends ChangeNotifier {
     if (cambia) {
       elegidas.clear();
       manual.clear();
+      desgloseLineas.clear();
+      desgloseManual = false;
+      desgloseAncla = null;
+      desgloseUsdtTasa = '';
+      if (tasaTipo == 'desglose') tasaTipo = null;
       sobrante = null;
     }
     final error = await _cargarClientesMultiples(elegidos, conservar: !cambia);
@@ -1072,7 +1945,7 @@ class CobroEstado extends ChangeNotifier {
   // ── Paso 2: las facturas que paga ──
 
   /// Marca o desmarca una factura. Se eligen sin monto (27 oct 2026): el pago se reparte después (paso 6) en el orden
-  /// en que se tocaron. Una que no se puede (repetida, ya cubierta o de la otra negociación) no se marca.
+  /// en que se tocaron. Si se combinan negociaciones en Bs, el Paso 3 usa Desglose de pago (`BCV + USDT`).
   void marcar(String numero) {
     if (elegidas.contains(numero)) {
       elegidas.remove(numero);
@@ -1081,6 +1954,14 @@ class CobroEstado extends ChangeNotifier {
       final f = facturas.where((x) => x.numero == numero).firstOrNull;
       if (f == null || !sePuedeTocar(f)) return;
       elegidas.add(numero);
+    }
+    if (tasaTipo == 'desglose') {
+      desgloseAncla = null;
+      desgloseManual = false;
+      if (esBs) {
+        autobalancearDesglose(forzarInicial: true);
+        ajustarTasa();
+      }
     }
     sobrante = null;
     cambio();
@@ -1122,21 +2003,33 @@ class CobroEstado extends ChangeNotifier {
     cambio();
   }
 
-  /// La tasa elegida, del día: la del servidor si vale; si no, 0 (hay que elegir otra).
+  /// La tasa elegida, del día: la del servidor si vale; si no, 0 (hay que elegir otra). Con desglose, la tasa efectiva.
   void ajustarTasa() {
+    if (tasaTipo == 'desglose') {
+      tasa = datosDesglose.tasaEfectiva;
+      return;
+    }
     if (tasaTipo == 'otra') return;
     final t = tasas[tasaTipo ?? 'bcv'];
     tasa = t != null && t.ok ? t.valor : 0;
   }
 
   void elegirTasa(String tipo) {
+    if (obligaDesglose && esBs && tipo != 'desglose') return;
     if (tipo == 'bcv' && soloUsdt) return;
     tasaTipo = tipo;
-    if (tipo == 'otra') {
+    if (tipo == 'desglose') {
+      desgloseManual = false;
+      desgloseAncla = null;
+      autobalancearDesglose(forzarInicial: true);
+      ajustarTasa();
+    } else if (tipo == 'otra') {
       tasa = 0;
     } else {
       ajustarTasa();
     }
+    manual.clear();
+    sobrante = null;
     cambio();
   }
 
@@ -1172,6 +2065,12 @@ class CobroEstado extends ChangeNotifier {
       final c = cliente;
       if (c != null) await _cargarCliente(c, conservar: true);
     }
+    if (esDesglose) {
+      if (!desgloseManual) {
+        autobalancearDesglose(forzarInicial: true);
+      }
+      ajustarTasa();
+    }
     cambio();
   }
 
@@ -1184,10 +2083,22 @@ class CobroEstado extends ChangeNotifier {
   }
 
   /// Con un método que la negociación deja y, en divisa pagado en bolívares, la USDT o más: si no, el servidor lo
-  /// rechaza igual (`errores.monto` / `errores.tasa`). Con remanente, que cubra algo de las facturas elegidas.
-  bool get puedeSeguirDelMonto => esRemanente
-      ? remanenteDisponible != null && totalRemanente > 0.004
-      : metodoPermitido && montoNumero > 0 && (!esBs || tasa > 0) && !tasaBajoUsdt;
+  /// rechaza igual (`errores.monto` / `errores.tasa`). Con desglose, valida el cuadre en Bs y las tasas activas.
+  bool get puedeSeguirDelMonto {
+    if (esRemanente) {
+      return remanenteDisponible != null && totalRemanente > 0.004;
+    }
+    if (!metodoPermitido || montoNumero <= 0) return false;
+    if (esDesglose) {
+      final dg = datosDesglose;
+      return dg.cuadraBs &&
+          dg.totalUsd > 0 &&
+          !dg.bajoUsdt &&
+          (dg.bcvBs <= 0.005 || dg.bcvOk) &&
+          (dg.usdtBs <= 0.005 || dg.usdtOk);
+    }
+    return (!esBs || tasa > 0) && !tasaBajoUsdt;
+  }
 
   // ── Paso 5: la cuenta y la referencia, o los billetes ──
 
@@ -1212,6 +2123,12 @@ class CobroEstado extends ChangeNotifier {
   void quitar(String numero) {
     elegidas.remove(numero);
     manual.remove(numero);
+    if (esDesglose) {
+      desgloseManual = false;
+      desgloseAncla = null;
+      autobalancearDesglose(forzarInicial: true);
+      ajustarTasa();
+    }
     sobrante = null;
     cambio();
   }
@@ -1240,25 +2157,41 @@ class CobroEstado extends ChangeNotifier {
   /// las facturas, y no hay tasa, cuenta, referencia, IVA, aviso de descuento ni fotos (la fecha la pone el servidor:
   /// hoy, que es la que lleva).
   Map<String, String> campos() {
-    final r = reparto;
+    final rt = repartoConTramos;
     final rem = esRemanente;
+    final desg = esDesglose ? datosDesglose : null;
+    final usdtPersonalizada = (desg != null && esCobranza && desgloseUsdtTasa.trim().isNotEmpty)
+        ? leerMonto(desgloseUsdtTasa)
+        : 0.0;
     return {
       'contact_id': '${cliente?.id ?? 0}',
       if (esMultiCliente) 'contacts_multiples': jsonEncode([for (final c in clientes) c.id]),
       'metodo': metodo ?? '',
       'tipo_divisa': metodo == 'divisa' ? (divisa ?? '') : '',
       'monto': numeroParaServidor(rem ? totalRemanente : montoNumero),
-      'tasa': esBs ? numeroParaServidor(tasa, 4) : '',
+      'tasa': esBs ? numeroParaServidor(desg != null ? desg.tasaEfectiva : tasa, 4) : '',
       'tasa_tipo': esBs ? (tasaTipo ?? '') : '',
+      if (desg != null) 'desglose_bcv_bs': desg.bcvBs.toStringAsFixed(2),
+      if (desg != null) 'desglose_usdt_bs': desg.usdtBs.toStringAsFixed(2),
+      if (desg != null && usdtPersonalizada > 0 && usdtPersonalizada + 0.0001 >= usdtDelDia)
+        'desglose_usdt_tasa': numeroParaServidor(usdtPersonalizada, 4),
       'fecha': fecha,
       'banco': metodo == 'transferencia' ? (banco ?? '') : '',
       'ref': metodo == 'transferencia' || esBinance ? ref : '',
-      'reparto': jsonEncode([for (final x in r.rep) {'numero': x.numero, 'monto': x.monto}]),
+      'reparto': jsonEncode([
+        for (final x in rt.rep)
+          {
+            'numero': x.numero,
+            'monto': x.monto,
+            if (desg != null && x.bcv > 0.004) 'bcv': x.bcv,
+            if (desg != null && x.usdt > 0.004) 'usdt': x.usdt,
+          },
+      ]),
       'iva': numeroParaServidor(ivaUsd),
       'pago_con_descuento': pagoConDescuento && !rem ? '1' : '0',
       'nota': nota.trim(),
       'n_fotos': rem ? '0' : '${fotos.length}',
-      if (r.sobra >= 0.005 && sobrante != null) 'anticipo_exceso': sobrante!,
+      if (rt.sobra >= 0.005 && sobrante != null) 'anticipo_exceso': sobrante!,
       if (metodo == 'divisa' && divisa == 'dolares')
         for (final b in valoresBilletes) 'billetes_$b': '${billetes[b] ?? 0}',
       if (editarId != null) 'editar_id': '$editarId',
@@ -1418,7 +2351,11 @@ class CobroEstado extends ChangeNotifier {
     metodo = _ultimoMetodo?.metodo;
     divisa = _ultimoMetodo?.divisa;
     monto = '';
-    tasaTipo = mismoCliente ? tasaTipo : null;
+    tasaTipo = mismoCliente && tasaTipo != 'desglose' ? tasaTipo : null;
+    desgloseLineas.clear();
+    desgloseManual = false;
+    desgloseAncla = null;
+    desgloseUsdtTasa = '';
     banco = null;
     ref = '';
     billetes.clear();

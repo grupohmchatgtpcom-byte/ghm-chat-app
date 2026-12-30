@@ -227,7 +227,10 @@ class _Paso extends StatelessWidget {
 
 /// Los movimientos como una historia, por día (`historiaHtml` de la web): cada cobro de CxC2 junto con el pago que dejó,
 /// lo que no baja la deuda en gris, y debajo de cada monto lo que quedaba por pagar.
-List<Widget> panelHistoriaFactura(List<Map<String, dynamic>> items) {
+List<Widget> panelHistoriaFactura(
+  List<Map<String, dynamic>> items, {
+  void Function(int cobroId)? alAbrirCobro,
+}) {
   if (items.isEmpty) {
     return [
       Padding(
@@ -259,7 +262,11 @@ List<Widget> panelHistoriaFactura(List<Map<String, dynamic>> items) {
           children: [
             for (var k = 0; k < dias[g].$3.length; k++) ...[
               if (k > 0) Divider(height: 1, thickness: 1, color: pal.claro(cobLinea)),
-              _FilaDeHistoria(key: ValueKey('hist_fila_${dias[g].$3[k].$1}'), it: dias[g].$3[k].$2),
+              _FilaDeHistoria(
+                key: ValueKey('hist_fila_${dias[g].$3[k].$1}'),
+                it: dias[g].$3[k].$2,
+                alAbrirCobro: alAbrirCobro,
+              ),
             ],
           ],
         ),
@@ -270,11 +277,13 @@ List<Widget> panelHistoriaFactura(List<Map<String, dynamic>> items) {
 
 /// Una línea de la historia. Un cobro de CxC2 y la factura de un pedido traen su `proceso` (19 nov 2026, el usuario: «que al
 /// darle a cada cobro me muestre el proceso de cada cobro… igual con la factura, el proceso hasta su entrega y quién aprobó el
-/// pasito»): tocar la línea lo despliega debajo, con los mismos pasos del historial del descuento (`pasoHtml` de la web).
+/// pasito»): tocar «Ver el proceso» lo despliega debajo, y si la línea corresponde a un cobro (`cobro_id > 0`) con
+/// [alAbrirCobro], tocar el cobro o su pastilla «Ver ficha del cobro» abre directamente la ficha del cobro.
 class _FilaDeHistoria extends StatefulWidget {
-  const _FilaDeHistoria({super.key, required this.it});
+  const _FilaDeHistoria({super.key, required this.it, this.alAbrirCobro});
 
   final Map<String, dynamic> it;
+  final void Function(int cobroId)? alAbrirCobro;
 
   @override
   State<_FilaDeHistoria> createState() => _FilaDeHistoriaState();
@@ -306,6 +315,8 @@ class _FilaDeHistoriaState extends State<_FilaDeHistoria> {
     final saldo = it['saldo'] == null ? null : aNum(it['saldo']);
     final hora = aTexto(it['hora']);
     final cashea = it['cashea'] == true;
+    final cobroId = aInt(it['cobro_id']);
+    final puedeAbrirCobro = cobroId > 0 && widget.alAbrirCobro != null;
     final (icono, fondo, color) = _icono(clase);
     final colorMonto = signo < 0 ? cobVerde : (signo > 0 ? cobRojo : (clase == 'factura' ? cobTinta : cobSuave));
     final suave = TextStyle(fontSize: 12.5, height: 1.45, color: pal.oscuro(cobSuave));
@@ -342,6 +353,17 @@ class _FilaDeHistoriaState extends State<_FilaDeHistoria> {
                   children: [
                     Text(aTexto(it['titulo']), style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, height: 1.3, color: pal.oscuro(cobTinta))),
                     if (hora.isNotEmpty) Text(hora, style: TextStyle(fontSize: 12, height: 1.5, color: pal.oscuro(cobSuave))),
+                    if (cobroId > 0)
+                      Text(
+                        '#$cobroId',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          height: 1.5,
+                          color: pal.oscuro(cobAzul),
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
                   ],
                 ),
                 for (final l in lineas) Text(l, style: suave),
@@ -357,23 +379,70 @@ class _FilaDeHistoriaState extends State<_FilaDeHistoria> {
                     decoration: BoxDecoration(color: pal.claro(cobAmbarT), borderRadius: BorderRadius.circular(999)),
                     child: Text(estado, style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, height: 1.5, color: pal.oscuro(cobAmbar))),
                   ),
-                if (proceso.isNotEmpty)
+                if (proceso.isNotEmpty || puedeAbrirCobro)
                   Padding(
-                    padding: const EdgeInsets.only(top: 5),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    padding: const EdgeInsets.only(top: 7),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        // Flexible: con la letra grande del teléfono, pasa de línea en vez de salirse.
-                        Flexible(
-                          child: Text(_abierto ? 'Ocultar el proceso' : 'Ver el proceso $deQue',
-                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobAzul))),
-                        ),
-                        AnimatedRotation(
-                          turns: _abierto ? 0.25 : 0,
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutCubic,
-                          child: Icon(Icons.chevron_right_rounded, size: 17, color: pal.oscuro(cobAzul)),
-                        ),
+                        if (puedeAbrirCobro)
+                          Semantics(
+                            button: true,
+                            label: 'Ver ficha del cobro #$cobroId',
+                            child: InkWell(
+                              key: ValueKey('hist_ver_cobro_$cobroId'),
+                              borderRadius: BorderRadius.circular(999),
+                              onTap: () => widget.alAbrirCobro!(cobroId),
+                              child: Container(
+                                constraints: const BoxConstraints(minHeight: 32),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: pal.claro(cobAzulT),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.open_in_new_rounded, size: 13.5, color: pal.oscuro(cobAzul)),
+                                    const SizedBox(width: 4),
+                                    Flexible(
+                                      child: Text(
+                                        'Ver ficha del cobro',
+                                        style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: pal.oscuro(cobAzul)),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (proceso.isNotEmpty)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(8),
+                            onTap: () => setState(() => _abierto = !_abierto),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      _abierto ? 'Ocultar el proceso' : 'Ver el proceso $deQue',
+                                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: pal.oscuro(cobAzul)),
+                                    ),
+                                  ),
+                                  AnimatedRotation(
+                                    turns: _abierto ? 0.25 : 0,
+                                    duration: const Duration(milliseconds: 200),
+                                    curve: Curves.easeOutCubic,
+                                    child: Icon(Icons.chevron_right_rounded, size: 17, color: pal.oscuro(cobAzul)),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ),
@@ -414,32 +483,35 @@ class _FilaDeHistoriaState extends State<_FilaDeHistoria> {
         ],
       ),
     );
-    if (proceso.isEmpty) return fila;
+    if (proceso.isEmpty && !puedeAbrirCobro) return fila;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Semantics(
           button: true,
-          expanded: _abierto,
+          expanded: proceso.isNotEmpty ? _abierto : null,
           child: InkWell(
             key: const ValueKey('hist_proceso'),
             borderRadius: BorderRadius.circular(10),
-            onTap: () => setState(() => _abierto = !_abierto),
+            onTap: puedeAbrirCobro
+                ? () => widget.alAbrirCobro!(cobroId)
+                : () => setState(() => _abierto = !_abierto),
             child: fila,
           ),
         ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          alignment: Alignment.topCenter,
-          child: _abierto
-              ? Padding(
-                  // Debajo del texto de la línea, no del icono.
-                  padding: const EdgeInsets.only(left: 44, bottom: 14),
-                  child: Column(children: [for (var i = 0; i < proceso.length; i++) _Paso(p: proceso[i], ultimo: i == proceso.length - 1)]),
-                )
-              : const SizedBox(width: double.infinity),
-        ),
+        if (proceso.isNotEmpty)
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _abierto
+                ? Padding(
+                    // Debajo del texto de la línea, no del icono.
+                    padding: const EdgeInsets.only(left: 44, bottom: 14),
+                    child: Column(children: [for (var i = 0; i < proceso.length; i++) _Paso(p: proceso[i], ultimo: i == proceso.length - 1)]),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
       ],
     );
   }

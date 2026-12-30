@@ -198,6 +198,11 @@ class PdfComprobanteOffline {
     final ref = aTexto(c.campos['ref']).trim();
     final tasa = aNum(c.campos['tasa']);
     final tasaTipo = aTexto(c.campos['tasa_tipo']).trim().toUpperCase();
+    final esDesglose = tasaTipo == 'DESGLOSE';
+    final desgloseUsdtBs = aNum(c.campos['desglose_usdt_bs']);
+    final desgloseBcvBs = aNum(c.campos['desglose_bcv_bs']);
+    final desgloseUsdtUsd = facturas.fold<double>(0, (a, f) => a + f.usdt);
+    final desgloseBcvUsd = facturas.fold<double>(0, (a, f) => a + f.bcv);
     final montoOrig = aNum(c.campos['monto']);
     final ivaUsd = aNum(c.campos['iva']);
     final nota = aTexto(c.campos['nota']).trim();
@@ -218,6 +223,12 @@ class PdfComprobanteOffline {
     y -= cabH + 14;
 
     // Datos del cliente y medio de pago
+    final tramosDesg = <String>[
+      if (desgloseUsdtBs > 0.005)
+        'Tramo Divisa: Bs ${formatoMonto(desgloseUsdtBs)}${desgloseUsdtUsd > 0.004 ? ' (${usd(desgloseUsdtUsd)})' : ''}',
+      if (desgloseBcvBs > 0.005)
+        'Tramo BCV: Bs ${formatoMonto(desgloseBcvBs)}${desgloseBcvUsd > 0.004 ? ' (${usd(desgloseBcvUsd)})' : ''}',
+    ];
     final lineasFicha = <String>[
       'Método de pago: $metodoTxt',
       if (banco.isNotEmpty || ref.isNotEmpty)
@@ -225,7 +236,10 @@ class PdfComprobanteOffline {
           if (banco.isNotEmpty) 'Banco: $banco',
           if (ref.isNotEmpty) 'Referencia: $ref',
         ].join('   ·   '),
-      if (tasa > 0 && montoOrig > 0)
+      if (esDesglose && montoOrig > 0) ...[
+        'Monto en Bs: Bs ${formatoMonto(montoOrig)}   ·   Desglose BCV + USDT',
+        if (tramosDesg.isNotEmpty) tramosDesg.join('   ·   '),
+      ] else if (tasa > 0 && montoOrig > 0)
         'Monto en Bs: Bs ${formatoMonto(montoOrig)}   ·   Tasa ${tasaTipo.isEmpty ? 'BCV' : tasaTipo}: ${formatoMonto(tasa)}',
       'Comprobantes resguardados: ${c.fotosLocales.length} archivo(s)',
       if (nota.isNotEmpty) 'Nota: $nota',
@@ -280,9 +294,12 @@ class PdfComprobanteOffline {
         b.writeln('0.88 0.93 0.90 RG 0.4 w');
         b.writeln('$_margen $bottom m ${_margen + w} $bottom l S');
 
+        final tramoTag = f.usdt > 0.004 && f.bcv > 0.004
+            ? ' (USDT + BCV)'
+            : (f.usdt > 0.004 ? ' (USDT)' : (f.bcv > 0.004 ? ' (BCV)' : ''));
         b.writeln('0.10 0.16 0.13 rg');
         _texto(b, '/F1', 8.8, _margen + 10, bottom + 8, '${i + 1}');
-        _texto(b, '/F2', 9.0, _margen + 36, bottom + 8, 'Factura ${f.numero}');
+        _texto(b, '/F2', 9.0, _margen + 36, bottom + 8, 'Factura ${f.numero}$tramoTag');
         _texto(b, '/F2', 9.0, _anchoA4 - _margen - 108, bottom + 8, usd(f.monto));
         y = bottom;
       }
@@ -382,7 +399,7 @@ class PdfComprobanteOffline {
     ];
   }
 
-  static List<({String numero, double monto})> _facturasDeCobro(CobroPendiente c) {
+  static List<({String numero, double monto, double bcv, double usdt})> _facturasDeCobro(CobroPendiente c) {
     final raw = aTexto(c.campos['reparto']).trim();
     if (raw.isNotEmpty) {
       try {
@@ -391,7 +408,12 @@ class PdfComprobanteOffline {
           return [
             for (final item in dec)
               if (aTexto(aMapa(item)['numero']).trim().isNotEmpty)
-                (numero: aTexto(aMapa(item)['numero']).trim(), monto: aNum(aMapa(item)['monto'])),
+                (
+                  numero: aTexto(aMapa(item)['numero']).trim(),
+                  monto: aNum(aMapa(item)['monto']),
+                  bcv: aNum(aMapa(item)['bcv']),
+                  usdt: aNum(aMapa(item)['usdt']),
+                ),
           ];
         }
       } catch (_) {}

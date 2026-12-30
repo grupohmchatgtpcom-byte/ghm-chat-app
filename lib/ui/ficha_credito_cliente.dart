@@ -111,6 +111,7 @@ class FichaCreditoClienteTab extends StatefulWidget {
     required this.clienteId,
     required this.datosFicha,
     required this.alActualizar,
+    this.rutaGuardar,
     this.alExportarPdf,
     this.local,
     this.usuarioId = 0,
@@ -119,8 +120,11 @@ class FichaCreditoClienteTab extends StatefulWidget {
   final Api api;
   final int clienteId;
 
-  /// Respuesta completa de `GET /rutas/chat/ficha/{cliente}`.
+  /// Respuesta completa de `GET /rutas/chat/ficha/{cliente}` (o equivalente normalizado de Mis Clientes).
   final Map<String, dynamic> datosFicha;
+
+  /// Ruta opcional de guardado (por defecto `/clientes/{clienteId}/ficha-credito`).
+  final String? rutaGuardar;
 
   /// Notifica al padre los nuevos mapas (`estado`, `ficha`, `credito`) tras guardar.
   final void Function({
@@ -695,8 +699,9 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
         }
         return;
       }
+      final rutaPost = widget.rutaGuardar ?? '/clientes/${widget.clienteId}/ficha-credito';
       final res = exigirExito(
-        await widget.api.post('/clientes/${widget.clienteId}/ficha-credito', camposPost),
+        await widget.api.post(rutaPost, camposPost),
       );
       await _limpiarBorrador();
       final uid = _resolverUid();
@@ -708,7 +713,9 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
       }
       if (!mounted) return;
       final nuevoEstado = res['estado'] is Map ? aMapa(res['estado']) : _armarEstadoParaPdf();
-      final nuevaFicha = res['ficha'] is Map ? aMapa(res['ficha']) : _armarMapaActualParaPdf();
+      final nuevaFicha = res['ficha'] is Map
+          ? aMapa(res['ficha'])
+          : (res['datos'] is Map ? aMapa(res['datos']) : _armarMapaActualParaPdf());
       final nuevoCredito = res['credito'] is Map ? aMapa(res['credito']) : null;
 
       _cargarDesdeMapa(nuevaFicha, inicial: false);

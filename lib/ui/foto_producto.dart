@@ -34,7 +34,13 @@ class FotoProducto extends StatelessWidget {
       color: pal.claro(const Color(0xFFF1F5F9)),
       child: Icon(Icons.inventory_2_outlined, size: lado * 0.44, color: pal.gris2),
     );
-    final url = ruta.trim().isEmpty ? '' : urlDelSitio(ruta.trim());
+    final rLimpia = ruta.trim();
+    final rutaEfectiva = rLimpia.isEmpty
+        ? ''
+        : (rLimpia.startsWith('http://') || rLimpia.startsWith('https://') || rLimpia.contains('/')
+            ? rLimpia
+            : '/uploads/img/${Uri.encodeComponent(rLimpia)}');
+    final url = rutaEfectiva.isEmpty ? '' : urlDelSitio(rutaEfectiva);
     final cuadro = Container(
       width: lado,
       height: lado,

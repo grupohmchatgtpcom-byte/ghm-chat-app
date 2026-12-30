@@ -234,7 +234,14 @@ class _CobroState extends State<_Cobro> {
       return p.length == 3 ? '${p[2]}/${p[1]}' : iso;
     }
 
-    final tasa = aNum(s['monto_bs']) > 0 ? '${txt(s, 'tasa_tipo').isEmpty ? 'tasa ' : '${txt(s, 'tasa_tipo').toUpperCase()} '}${formatoMonto(aNum(s['tasa']))}' : '';
+    final dg = s['desglose'] is Map ? aMapa(s['desglose']) : null;
+    final tieneDesglose = dg != null && (aNum(dg['bcv_bs']) > 0.005 || aNum(dg['usdt_bs']) > 0.005);
+    final esTasaDesglose = tieneDesglose || txt(s, 'tasa_tipo').toLowerCase() == 'desglose';
+    final tasa = aNum(s['monto_bs']) > 0
+        ? (esTasaDesglose
+            ? 'Desglose BCV + USDT'
+            : '${txt(s, 'tasa_tipo').isEmpty ? 'tasa ' : '${txt(s, 'tasa_tipo').toUpperCase()} '}${formatoMonto(aNum(s['tasa']))}')
+        : '';
     final nota = txt(procesado, 'nota').isNotEmpty ? txt(procesado, 'nota') : txt(verificado, 'nota');
     final pasos = [
       (t: 'Registrado', hecho: true, quien: txt(reporto, 'nombre'), cuando: txt(s, 'registrado_en')),
@@ -379,6 +386,16 @@ class _CobroState extends State<_Cobro> {
             if (clase == 'descuento' && aNum(s['descuento_pct']) > 0) _PctDescuento(s),
             if (clase == 'cobro') ...[
               _LineaCobro('${txt(s, 'metodo_label')}${txt(s, 'banco').isEmpty ? '' : ' a ${txt(s, 'banco')}'}${tasa.isEmpty ? '' : ' · $tasa'}'),
+              if (tieneDesglose) ...[
+                if (aNum(dg['usdt_bs']) > 0.005)
+                  _LineaCobro(
+                    'Tramo Divisa: ${bolivares(dg['usdt_bs'])} a USDT ${formatoMonto(aNum(dg['usdt_tasa']))} (${usd(dg['usdt_usd'])})',
+                  ),
+                if (aNum(dg['bcv_bs']) > 0.005)
+                  _LineaCobro(
+                    'Tramo BCV: ${bolivares(dg['bcv_bs'])} a BCV ${formatoMonto(aNum(dg['bcv_tasa']))} (${usd(dg['bcv_usd'])})',
+                  ),
+              ],
               _LineaCobro('${txt(s, 'ref').isEmpty ? '' : 'Ref ${txt(s, 'ref')} · '}pagó el ${diaMes(txt(s, 'fecha_pago'))}'),
             ] else ...[
               // Un descuento o una nota no tiene método ni referencia: qué es y qué hace con la factura (como la web).

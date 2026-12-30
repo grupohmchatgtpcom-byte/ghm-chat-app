@@ -1,5 +1,27 @@
 [
   {
+    "version": "1.0.7",
+    "build": 133,
+    "fecha": "2026-12-30",
+    "novedades": [
+      {
+        "emoji": "💵",
+        "titulo": "Desglose de pago (BCV + USDT) en Registrar un cobro",
+        "texto": "Registra en un único pago en bolívares facturas con distintas negociaciones (Divisa + BCV o mixtas), repartiendo los Bs por factura entre tramos BCV y USDT con cálculo automático en vivo."
+      },
+      {
+        "emoji": "👥",
+        "titulo": "Rediseño de Mis Clientes con facturas detalladas y Ficha de crédito",
+        "texto": "Filtros rápidos y hoja unificada en Mis Clientes, Ficha de crédito nativa con exportación en PDF A4, y detalle de cada factura con fotos de productos, estado del descuento y salto directo a la ficha del cobro."
+      },
+      {
+        "emoji": "🟢",
+        "titulo": "Resumen de contactos en línea e inactivos",
+        "texto": "Consulta al instante en Contactos cuántas personas están en línea y cuántas inactivas, filtrando la lista con un toque."
+      }
+    ]
+  },
+  {
     "version": "1.0.6",
     "build": 132,
     "fecha": "2026-12-30",

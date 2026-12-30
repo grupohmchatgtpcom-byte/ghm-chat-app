@@ -1,11 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/estado/app_estado.dart';
 import 'package:chat_ghm/modelos/arranque.dart';
+import 'package:chat_ghm/pantallas/cobro_mis.dart' show DetalleCobroPantalla;
 import 'package:chat_ghm/pantallas/mi_panel.dart';
 import 'package:chat_ghm/pantallas/mis_clientes_panel.dart';
+import 'package:chat_ghm/ui/foto_producto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -525,5 +528,297 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('mc_btn_gestion')), findsOneWidget);
     expect(find.byKey(const ValueKey('mc_btn_analisis')), findsOneWidget);
+  });
+
+  testWidgets('Facturas en FichaMisClientesPantalla: detalle con FotoProducto, descuento perdido y salto a ficha del cobro', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3.0;
+    addTearDown(tester.view.reset);
+
+    final exportados = <String>[];
+    final fichaConFactura = _fichaJson(puedeGestionar: true)
+      ..['facturas'] = [
+        {
+          'id': 1,
+          'numero': 'F-100',
+          'tipo': 'Factura',
+          'fecha': '2026-11-10',
+          'vence': '2026-11-18',
+          'pagado': 150.0,
+          'saldo': 350.0,
+          'total': 500.0,
+          'estado': 'vencida',
+          'dias_vencidos': 42,
+          'descuento_perdido': {
+            'monto': 50.0,
+            'mitad': false,
+            'titulo': 'Se le perdió el descuento',
+          },
+        },
+      ]
+      ..['ficha_credito'] = {
+        'disponible': true,
+        'puede_llenar': true,
+        'credito_aprobado': {'dias': 15, 'monto': 1200.0},
+        'estado': {'existe': true, 'completa': true, 'llenos': 9, 'total': 9, 'faltan': []},
+        'datos': {
+          'fecha': '2026-12-30',
+          'vendedor_nombre': 'Vendedor Uno',
+          'razon_social': 'Alfa CA',
+          'rif': 'J-12345678-9',
+          'tipo_negocio': 'Autorepuestos',
+          'direccion': 'Av. Principal',
+          'punto_referencia': 'Frente a la plaza',
+          'telefono_1': '04141234567',
+          'contacto_1_nombre': 'Carlos',
+          'contacto_1_cargo': 'Propietario',
+          'referencias_comerciales': [
+            {'marcas': 'Voltex', 'distribuidor': 'Disbattery', 'confirmada_por': 'Ana'},
+          ],
+        },
+      };
+
+    final mock = MockClient((req) async {
+      final path = req.url.path;
+      if (path.endsWith('/mi-panel/mis-clientes/501/ficha')) {
+        return respuestaJson(fichaConFactura);
+      }
+      if (path.endsWith('/mi-panel/mis-clientes/501/documento/1')) {
+        return respuestaJson({
+          'ok': true,
+          'success': true,
+          'moneda': r'$',
+          'documento': {
+            'id': 1,
+            'numero': 'F-100',
+            'tipo': 'Factura',
+            'es_pedido': false,
+            'fecha': '2026-11-10',
+            'vence': '2026-11-18',
+            'dias_vencidos': 42,
+            'sede': 'GHM OIL GTO',
+            'estado': 'Vencida',
+            'subtotal': 500.0,
+            'total': 500.0,
+            'descuento': 0.0,
+            'abonado': 150.0,
+            'pagado': 150.0,
+            'saldo': 350.0,
+          },
+          'cliente': {'id': 501, 'nombre': 'Distribuidora Alfa'},
+          'descuento': {
+            'estado': 'perdido',
+            'tono': 'rojo',
+            'titulo': 'Se le perdió el descuento',
+            'tenia': 50.0,
+            'pct': 10.0,
+            'resumen': 'El plazo venció el 18/11/2026 y perdió el 10 % de descuento.',
+            'historial': [
+              {'dia': '18 nov', 'hora': '2:00 am', 'titulo': 'Venció el plazo', 'detalle': 'Pasó de \$450,00 a \$500,00.', 'tono': 'rojo', 'futuro': false},
+            ],
+          },
+          'lineas': [
+            {
+              'producto': 'ACEITE 20W50 VOLTEX 946ML',
+              'sku': 'VTX-2050',
+              'imagen': '/uploads/img/aceite_20w50.jpg',
+              'cantidad': 10,
+              'unidad': 'Und',
+              'precio': 50.0,
+              'descuento': 25.0,
+              'descuento_pct': 5.0,
+              'subtotal': 500.0,
+            },
+          ],
+          'historia': {
+            'saldo': 350.0,
+            'items': [
+              {
+                'clase': 'factura',
+                'titulo': 'Se facturó',
+                'detalle': 'N.º F-100 · con descuento de \$50,00',
+                'monto': 450.0,
+                'signo': 0,
+                'saldo': 450.0,
+                'dia': '2026-11-10',
+                'dia_titulo': 'Martes 10 de noviembre',
+                'hora': '09:15 am',
+              },
+              {
+                'cobro_id': 901,
+                'clase': 'pago',
+                'titulo': 'Pagó',
+                'detalle': 'Transferencia · Banesco · Ref 884422',
+                'quien': 'Lo reportó Vendedor Uno · lo procesó Lismaury',
+                'monto': 150.0,
+                'signo': -1,
+                'saldo': 350.0,
+                'dia': '2026-11-12',
+                'dia_titulo': 'Jueves 12 de noviembre',
+                'hora': '',
+                'proceso': [
+                  {'dia': '12 nov', 'hora': '', 'titulo': 'Registrado', 'detalle': 'Vendedor Uno', 'tono': 'verde', 'futuro': false},
+                  {'dia': '12 nov', 'hora': '', 'titulo': 'Procesado', 'detalle': 'Lismaury', 'tono': 'verde', 'futuro': false},
+                ],
+              },
+            ],
+          },
+          'pagos': [],
+          'pasos': [],
+        });
+      }
+      if (path.endsWith('/ajax/cobro') && req.url.queryParameters['accion'] == 'detalle' && req.url.queryParameters['id'] == '901') {
+        return respuestaJson({
+          'ok': true,
+          'cobro': {
+            'id': 901,
+            'existe': true,
+            'clase': 'cobro',
+            'estado': 'procesado',
+            'estado_label': 'Procesado',
+            'cliente': {'id': 501, 'nombre': 'Distribuidora Alfa'},
+            'total_usd': 150.0,
+            'metodo': 'transferencia',
+            'metodo_label': 'Transferencia',
+            'banco': 'Banesco',
+            'ref': '884422',
+            'fecha_pago': '2026-11-12',
+            'facturas': [
+              {'numero': 'F-100', 'monto': 150.0, 'saldo': 350.0},
+            ],
+            'pasos': [
+              {'label': 'Registrado', 'hecho': true, 'actual': false, 'fecha': '2026-11-12 10:00', 'quien': 'Vendedor Uno', 'nota': ''},
+              {'label': 'Procesado', 'hecho': true, 'actual': true, 'fecha': '2026-11-12 14:00', 'quien': 'Lismaury', 'nota': 'Aplicado'},
+            ],
+            'que_falta': '',
+          },
+        });
+      }
+      return respuestaJson({'ok': true});
+    });
+
+    Uint8List? bytesPdfFicha;
+    final api = Api(cliente: mock)..token = 'tok';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: FichaMisClientesPantalla(
+          api: api,
+          clienteId: 501,
+          nombreInicial: 'Distribuidora Alfa',
+          moneda: r'$',
+          motivos: const {'cobro': 'Cobro'},
+          motivoAnalisisNombre: 'Análisis de CxC',
+          resultados: const {'contesto': 'Contestó'},
+          hoy: '2026-12-30',
+          exportarArchivo: (url, nombre, {required excel}) async {
+            exportados.add(url.path);
+            return null;
+          },
+          alExportarPdfFicha: (bytes, nombre, compartir) async {
+            bytesPdfFicha = bytes;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 1) Ficha de crédito nativa con aprobación de Dirección y exportación PDF A4
+    await tester.tap(find.text('Ficha crédito (9/9)'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('fc_aprobacion_pill')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('fc_btn_exportar_pdf')));
+    await tester.pumpAndSettle();
+    expect(bytesPdfFicha, isNotNull);
+    expect(String.fromCharCodes(bytesPdfFicha!.take(5)), '%PDF-');
+
+    // 2) Pestaña Facturas: aviso de descuento perdido, saldo + abonado, estado de cuenta PDF
+    final tabFacturas = find.widgetWithText(Tab, 'Facturas');
+    await tester.ensureVisible(tabFacturas);
+    await tester.pumpAndSettle();
+    await tester.tap(tabFacturas);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Se le perdió el descuento'), findsOneWidget);
+    expect(find.textContaining('Faltan \$ 350,00 por pagar · abonado \$ 150,00'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('mc_fac_estado_cuenta')));
+    await tester.pumpAndSettle();
+    expect(exportados.any((p) => p.endsWith('/mi-panel/mis-clientes/501/estado-cuenta')), isTrue);
+
+    // 3) Abrir factura F-100: ver KPIs, producto con foto, descuento perdido y cobros
+    await tester.tap(find.byKey(const ValueKey('mc_fac_1')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('mc_dto_1')), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is FotoProducto && w.ruta == '/uploads/img/aceite_20w50.jpg' && w.nombre == 'ACEITE 20W50 VOLTEX 946ML'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('mc_doc_pdf')));
+    await tester.pumpAndSettle();
+    expect(exportados.any((p) => p.endsWith('/mi-panel/mis-clientes/501/documento/1/pdf')), isTrue);
+
+    // Cambiar al segmento Cobros y tocar el cobro #901 para ir directo a su ficha
+    final scrollDoc = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('mc_doc_seg_mov')), 180, scrollable: scrollDoc);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('mc_doc_seg_mov')));
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(find.byKey(const ValueKey('hist_ver_cobro_901')), 180, scrollable: scrollDoc);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('hist_ver_cobro_901')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('hist_ver_cobro_901')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DetalleCobroPantalla), findsOneWidget);
+    expect(find.text('Cobro #901'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 500));
+  });
+
+  testWidgets('Hoja unificada de filtros en MisClientesPanelPantalla combina alcances y muestra tokens activos', (tester) async {
+    String? ultimaQuery;
+    final mock = MockClient((req) async {
+      if (req.url.path.endsWith('/mi-panel/mis-clientes/inicio')) {
+        return respuestaJson(_inicioJson());
+      }
+      if (req.url.path.endsWith('/mi-panel/mis-clientes/datos')) {
+        ultimaQuery = req.url.query;
+        return respuestaJson(_datosJson());
+      }
+      return respuestaJson({'ok': true});
+    });
+
+    final api = Api(cliente: mock)..token = 'tok';
+    await tester.pumpWidget(MaterialApp(home: MisClientesPanelPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('mc_btn_filtros')));
+    await tester.pumpAndSettle();
+
+    // Marcar también «Sin ficha» y «Nunca visitados» dentro de la hoja unificada
+    final scrollHoja = find.descendant(of: find.byType(BottomSheet), matching: find.byType(Scrollable)).first;
+    final opSinFicha = find.descendant(of: find.byType(BottomSheet), matching: find.text('Sin ficha'));
+    await tester.scrollUntilVisible(opSinFicha, 150, scrollable: scrollHoja);
+    await tester.pumpAndSettle();
+    await tester.tap(opSinFicha);
+    await tester.pumpAndSettle();
+
+    final opNunca = find.descendant(of: find.byType(BottomSheet), matching: find.textContaining('Nunca visitados'));
+    await tester.scrollUntilVisible(opNunca, 150, scrollable: scrollHoja);
+    await tester.pumpAndSettle();
+    await tester.tap(opNunca);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('mc_hoja_aplicar_filtros')));
+    await tester.pumpAndSettle();
+
+    expect(ultimaQuery, contains('con_deuda'));
+    expect(ultimaQuery, contains('sin_ficha'));
+    expect(ultimaQuery, contains('nunca'));
+    expect(find.text('Filtros (3)'), findsOneWidget);
   });
 }
