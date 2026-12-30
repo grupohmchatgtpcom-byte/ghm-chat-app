@@ -47,6 +47,7 @@ import 'tareas.dart';
 import 'codigos_barras_panel.dart';
 import 'vehiculos_panel.dart';
 import 'meta_tienda.dart';
+import 'mis_clientes_panel.dart';
 import 'ventas.dart';
 import 'visitas_panel.dart';
 import 'ubicaciones_panel.dart';
@@ -903,6 +904,29 @@ class _Botones extends StatelessWidget {
         'Ventas',
         'ventas facturacion ingresos hoy grupo',
         BotonVentasPanel(api: api, vez: p, alTocar: () => abrir(VentasPantalla(api: api))),
+      );
+    }
+    if (p.ve('mis_clientes')) {
+      final mc = p.misClientesResumen;
+      final venc = aInt(mc?['vencidos_30']);
+      final conDeuda = aInt(mc?['con_deuda']);
+      final pastilla = venc > 0
+          ? '$venc ${venc == 1 ? 'vencido' : 'vencidos'} +30 d'
+          : (conDeuda > 0 ? '$conDeuda con deuda' : (mc != null ? 'Al día sin deuda' : null));
+      agregar(
+        'mis_clientes',
+        'Mis Clientes',
+        'mis clientes cartera deudas visitas cobranza vencidos pdf excel',
+        _Cuadro(
+          icono: '👥',
+          fondo: const Color(0xFFCCFBF1),
+          titulo: 'Mis Clientes',
+          numero: mc != null ? aInt(mc['total']) : null,
+          pastilla: pastilla,
+          pastillaAmbar: venc > 0,
+          debajo: mc == null ? 'Tu cartera, deudas y visitas' : null,
+          alTocar: () => abrir(MisClientesPanelPantalla(api: api)),
+        ),
       );
     }
     if (p.ve('meta_tienda') && !p.metaTiendaFranja) {

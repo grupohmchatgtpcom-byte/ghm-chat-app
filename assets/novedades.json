@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.0.6",
+    "build": 132,
+    "fecha": "2026-12-30",
+    "novedades": [
+      {
+        "emoji": "👥",
+        "titulo": "Mis Clientes en Mi panel",
+        "texto": "Consulta tu cartera de clientes, deudas, vencimientos y visitas con búsqueda, filtros cruzados («Con ficha», «Sin ficha», «Falta fotos»), alta de clientes con o sin ficha, carga de ficha de crédito y fotos/PDFs, y reportes en PDF o Excel."
+      },
+      {
+        "emoji": "⚡",
+        "titulo": "Mejoras offline integrales, devoluciones y planificación diaria",
+        "texto": "Incluye 15 colas offline con JobScheduler, ficha de crédito y Revisión gratis sin conexión, accesos nativos de devoluciones y plantillas reutilizables en Planificación diaria."
+      }
+    ]
+  },
+  {
     "version": "1.0.5",
     "build": 131,
     "fecha": "2026-12-29",

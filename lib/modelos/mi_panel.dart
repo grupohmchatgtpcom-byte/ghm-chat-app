@@ -137,6 +137,7 @@ class MiPanel {
     this.vehiculosVencidas = 0,
     this.revisionPorContactar = 0,
     this.codigosBarrasSin = 0,
+    this.misClientesResumen,
     this.tareasResumen,
     this.observacionesResumen,
     this.marketingHoy = 0,
@@ -196,6 +197,7 @@ class MiPanel {
       vehiculosVencidas: aInt(j['vehiculos_vencidas']),
       revisionPorContactar: aInt(j['revision_por_contactar']),
       codigosBarrasSin: aInt(j['codigos_barras_sin']),
+      misClientesResumen: j['mis_clientes_resumen'] is Map<String, dynamic> ? j['mis_clientes_resumen'] as Map<String, dynamic> : null,
       tareasResumen: resumenTareasDe(j['tareas_resumen']),
       observacionesResumen: resumenObservacionesDe(j['observaciones_resumen']),
       marketingHoy: aInt(j['marketing_hoy']),
@@ -291,6 +293,9 @@ class MiPanel {
   /// «Códigos de barras» (0.9.32): los productos que faltan por código. Desde el 14 nov 2026 el servidor cuenta solo los que
   /// tienen existencia en alguna tienda (`CodigosDeBarras::conteos`), lo mismo que la cabecera de la herramienta.
   final int codigosBarrasSin;
+
+  /// «Mis Clientes»: {total, con_deuda, vencidos_30, deuda_total} o null.
+  final Map<String, dynamic>? misClientesResumen;
 
   /// «Tareas» (0.9.38): las mías por hacer, mis vencidas, las prórrogas que esperan mi respuesta y las del equipo
   /// vencidas (`Vista::resumen`); null si no le sale.
