@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import '../api/almacen_local.dart';
 import '../api/api.dart';
 import '../api/borradores.dart';
+import '../api/revision_gratis_offline.dart';
 import '../estado/app_estado.dart';
 import '../estado/revision_gratis_estado.dart';
 import '../modelos/fichas.dart';
@@ -98,10 +99,20 @@ class SesionRevision {
 
   String nombreTienda(int id) => txt(catalogo.ubicaciones.where((u) => aInt(u['id']) == id).firstOrNull ?? const <String, dynamic>{}, 'nombre');
 
-  /// Cada foto se sube al tomarla: lo que se guarda después es su referencia.
+  /// Cada foto se sube al tomarla; si no hay señal en la fosa del taller, se optimiza y guarda en disco (`local:...`)
+  /// para subirla automáticamente antes de registrar el carro o la revisión.
   Future<({String ref, String url})> subirFoto(String ruta) async {
-    final r = exigirExito(await api.subir('/revision-gratis/foto', campos: const {}, archivo: File(ruta), nombre: 'foto.jpg', campoArchivo: 'foto'));
-    return (ref: aTexto(r['ref']), url: aTexto(r['url']));
+    try {
+      final r = exigirExito(
+        await api.subir('/revision-gratis/foto', campos: const {}, archivo: File(ruta), nombre: 'foto.jpg', campoArchivo: 'foto'),
+      );
+      return (ref: aTexto(r['ref']), url: aTexto(r['url']));
+    } on ApiError catch (e) {
+      if (e.sinRed) {
+        return RevisionGratisOffline.guardarFotoLocal(ruta, usuarioId: miId);
+      }
+      rethrow;
+    }
   }
 }
 
@@ -180,7 +191,18 @@ Widget _chips(List<String> opciones, String elegido, void Function(String) alEle
 
 Widget _fotoCarro(String url, {double ancho = 76, double alto = 58}) => ClipRRect(
       borderRadius: BorderRadius.circular(10),
-      child: url.isEmpty ? Container(width: ancho, height: alto, color: pal.superficie, child: Icon(Icons.directions_car_rounded, color: pal.gris)) : FotoDeRed(urlDelSitio(url), ancho: ancho, alto: alto),
+      child: url.isEmpty
+          ? Container(width: ancho, height: alto, color: pal.superficie, child: Icon(Icons.directions_car_rounded, color: pal.gris))
+          : RevisionGratisOffline.esFotoLocal(url)
+              ? Image.file(
+                  RevisionGratisOffline.archivoFotoLocal(url),
+                  width: ancho,
+                  height: alto,
+                  fit: BoxFit.cover,
+                  errorBuilder: (_, __, ___) =>
+                      Container(width: ancho, height: alto, color: pal.superficie, child: Icon(Icons.directions_car_rounded, color: pal.gris)),
+                )
+              : FotoDeRed(urlDelSitio(url), ancho: ancho, alto: alto),
     );
 
 /// Cuántos puntos pidieron atención o cambio.
@@ -240,8 +262,26 @@ class _PuntoVisto extends StatelessWidget {
           ),
           if (foto.isNotEmpty)
             InkWell(
-              onTap: () => verImagenes(context, [NetworkImage(urlDelSitio(foto))], titulo: txt(p, 'titulo')),
-              child: ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoDeRed(urlDelSitio(foto), ancho: 52, alto: 52)),
+              onTap: () => verImagenes(
+                context,
+                [
+                  RevisionGratisOffline.esFotoLocal(foto)
+                      ? FileImage(RevisionGratisOffline.archivoFotoLocal(foto))
+                      : NetworkImage(urlDelSitio(foto)),
+                ],
+                titulo: txt(p, 'titulo'),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: RevisionGratisOffline.esFotoLocal(foto)
+                    ? Image.file(
+                        RevisionGratisOffline.archivoFotoLocal(foto),
+                        width: 52,
+                        height: 52,
+                        fit: BoxFit.cover,
+                      )
+                    : FotoDeRed(urlDelSitio(foto), ancho: 52, alto: 52),
+              ),
             ),
         ],
       ),
@@ -276,27 +316,37 @@ class _RevisionInicioPantallaState extends State<RevisionInicioPantalla> {
     _cargar();
   }
 
+  Future<void> _aplicarInicioRespuesta(Map<String, dynamic> r) async {
+    var s = _s;
+    if (s == null) {
+      s = SesionRevision(api: widget.api, catalogo: CatalogoRevision(r), local: widget.local, miId: widget.miId);
+      await s.leerTienda();
+    } else {
+      // Las preguntas pudieron cambiar mientras tanto (el editor, u otra persona).
+      s.catalogo.plantillas = aListaDeMapas(r['plantillas']);
+    }
+    final b = await s.nuevoBorrador()?.leer();
+    if (!mounted) return;
+    setState(() {
+      _s = s;
+      _hoy = aListaDeMapas(r['hoy']);
+      _borrador = b;
+    });
+  }
+
   Future<void> _cargar() async {
     setState(() => _error = null);
+    if (_s == null) {
+      final cache = await widget.api.leerCache('/revision-gratis/inicio');
+      if (cache != null && mounted && _s == null) {
+        await _aplicarInicioRespuesta(cache);
+      }
+    }
     try {
       final r = exigirExito(await widget.api.get('/revision-gratis/inicio'));
-      var s = _s;
-      if (s == null) {
-        s = SesionRevision(api: widget.api, catalogo: CatalogoRevision(r), local: widget.local, miId: widget.miId);
-        await s.leerTienda();
-      } else {
-        // Las preguntas pudieron cambiar mientras tanto (el editor, u otra persona).
-        s.catalogo.plantillas = aListaDeMapas(r['plantillas']);
-      }
-      final b = await s.nuevoBorrador()?.leer();
-      if (!mounted) return;
-      setState(() {
-        _s = s;
-        _hoy = aListaDeMapas(r['hoy']);
-        _borrador = b;
-      });
+      await _aplicarInicioRespuesta(r);
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = _textoDe(e));
+      if (mounted && _s == null) setState(() => _error = _textoDe(e));
     }
   }
 
@@ -1242,22 +1292,53 @@ class _RevisionCarroNuevoPantallaState extends State<RevisionCarroNuevoPantalla>
     }
     setState(() => _ocupado = true);
     final c = widget.cliente;
+    final modeloTxt = _modelo.text.trim();
+    final anioTxt = _anio.text.trim();
+    Map<String, String> armarCampos(String refFoto) => <String, String>{
+          'cedula': txt(c, 'cedula'),
+          'nombre': txt(c, 'nombre'),
+          'telefono': txt(c, 'telefono'),
+          if (aInt(c['contact_id']) != 0) 'contact_id': '${aInt(c['contact_id'])}',
+          'marca': marca,
+          'modelo': modeloTxt,
+          'anio': anioTxt,
+          'foto': refFoto,
+          'location_id': '$_tienda',
+        };
     try {
-      final r = exigirExito(await widget.sesion.api.post('/revision-gratis/vehiculo', {
-        'cedula': txt(c, 'cedula'),
-        'nombre': txt(c, 'nombre'),
-        'telefono': txt(c, 'telefono'),
-        if (aInt(c['contact_id']) != 0) 'contact_id': '${aInt(c['contact_id'])}',
-        'marca': marca,
-        'modelo': _modelo.text.trim(),
-        'anio': _anio.text.trim(),
-        'foto': _ref,
-        'location_id': '$_tienda',
-      }));
+      var refEnviar = _ref;
+      if (RevisionGratisOffline.esFotoLocal(refEnviar)) {
+        refEnviar = await RevisionGratisOffline.subirFotoDiferida(widget.sesion.api, refEnviar);
+        await RevisionGratisOffline.borrarFotoLocalSiPropia(_ref);
+        _ref = refEnviar;
+      }
+      final r = exigirExito(await widget.sesion.api.post('/revision-gratis/vehiculo', armarCampos(refEnviar)));
       if (!mounted) return;
       Navigator.of(context).pop(r);
     } on ApiError catch (e) {
       if (!mounted) return;
+      if (e.sinRed) {
+        final idTemp = -DateTime.now().millisecondsSinceEpoch;
+        final camposProv = armarCampos(_ref);
+        ColaRevisionGratisOffline.instancia.registrarCarroProvisional(idTemp, camposProv);
+        final carroProv = <String, dynamic>{
+          'id': idTemp,
+          'titulo': '${marca.toUpperCase()} ${modeloTxt.toUpperCase()}'.trim(),
+          'marca': marca.toUpperCase(),
+          'modelo': modeloTxt.toUpperCase(),
+          'anio': aInt(anioTxt),
+          'foto': _url,
+          'visitas': 0,
+          '_carro_nuevo_campos': camposProv,
+        };
+        avisoCorto(context, 'Carro preparado sin conexión: se registrará junto con su revisión.');
+        Navigator.of(context).pop(<String, dynamic>{
+          'cliente': c,
+          'vehiculos': [carroProv],
+          'vehiculo': carroProv,
+        });
+        return;
+      }
       setState(() => _ocupado = false);
       avisoCorto(context, _textoDe(e), mal: true);
     }
@@ -1379,16 +1460,29 @@ class _RevisionCarroPantallaState extends State<RevisionCarroPantalla> {
   }
 
   Future<void> _cargar() async {
+    final vid = aInt(widget.vehiculo['id']);
+    if (vid <= 0) {
+      setState(() {
+        _error = null;
+        _visitas = const [];
+      });
+      return;
+    }
     setState(() => _error = null);
     try {
-      final r = exigirExito(await widget.sesion.api.get('/revision-gratis/carro/${aInt(widget.vehiculo['id'])}'));
+      final r = exigirExito(await widget.sesion.api.get('/revision-gratis/carro/$vid'));
       if (!mounted) return;
       setState(() {
         _v = aMapa(r['vehiculo']);
         _visitas = aListaDeMapas(r['visitas']);
       });
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = _textoDe(e));
+      if (!mounted) return;
+      if (e.sinRed) {
+        setState(() => _visitas ??= const []);
+        return;
+      }
+      setState(() => _error = _textoDe(e));
     }
   }
 
@@ -1561,7 +1655,36 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
     if (_guardando) return;
     setState(() => _guardando = true);
     try {
-      final r = exigirExito(await widget.sesion.api.postJson('/revision-gratis/visita', _r.aEnvio()));
+      var vehiculoIdReal = _r.vehiculoId;
+      final camposCarroProv = ColaRevisionGratisOffline.instancia.camposCarroProvisional(vehiculoIdReal) ??
+          (widget.carro['_carro_nuevo_campos'] is Map
+              ? <String, String>{
+                  for (final e in (widget.carro['_carro_nuevo_campos'] as Map).entries) '${e.key}': aTexto(e.value),
+                }
+              : null);
+      if (vehiculoIdReal <= 0 && camposCarroProv != null) {
+        final camposEnv = Map<String, String>.from(camposCarroProv);
+        final fotoC = camposEnv['foto'] ?? '';
+        if (RevisionGratisOffline.esFotoLocal(fotoC)) {
+          camposEnv['foto'] = await RevisionGratisOffline.subirFotoDiferida(widget.sesion.api, fotoC);
+          await RevisionGratisOffline.borrarFotoLocalSiPropia(fotoC);
+        }
+        final rVeh = exigirExito(await widget.sesion.api.post('/revision-gratis/vehiculo', camposEnv));
+        final idSrv = aInt(aMapa(rVeh['vehiculo'])['id']);
+        if (idSrv > 0) vehiculoIdReal = idSrv;
+      }
+
+      // Si alguna foto se tomó sin señal y ahora sí hay internet, se sube antes de mandar la revisión.
+      for (final p in _r.puntos.values) {
+        if (RevisionGratisOffline.esFotoLocal(p.ref)) {
+          final anterior = p.ref;
+          p.ref = await RevisionGratisOffline.subirFotoDiferida(widget.sesion.api, anterior);
+          await RevisionGratisOffline.borrarFotoLocalSiPropia(anterior);
+        }
+      }
+
+      final envio = _r.aEnvio()..['vehiculo_id'] = vehiculoIdReal;
+      final r = exigirExito(await widget.sesion.api.postJson('/revision-gratis/visita', envio));
       await _borrador?.descartar();
       if (!mounted) return;
       Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
@@ -1569,6 +1692,34 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
       ));
     } on ApiError catch (e) {
       if (!mounted) return;
+      if (e.sinRed) {
+        final uid = widget.sesion.miId > 0
+            ? widget.sesion.miId
+            : (widget.sesion.api.cacheOffline?.usuarioActual ?? 1);
+        await ColaRevisionGratisOffline.instancia.encolar(
+          usuarioId: uid,
+          tiendaId: _r.locationId,
+          tiendaNombre: widget.sesion.nombreTienda(_r.locationId),
+          cliente: widget.cliente,
+          carro: widget.carro,
+          envioVisita: _r.aEnvio(),
+          local: widget.sesion.local,
+        );
+        await _borrador?.descartar();
+        if (!mounted) return;
+        final visitaSintetica = RevisionGratisOffline.sintetizarVisitaParaListo(
+          revision: _r,
+          zonasPlantilla: _zonas,
+        );
+        Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+          builder: (_) => RevisionListoPantalla(
+            visita: visitaSintetica,
+            carro: widget.carro,
+            cliente: widget.cliente,
+          ),
+        ));
+        return;
+      }
       setState(() => _guardando = false);
       avisoCorto(context, _textoDe(e), mal: true);
     }
@@ -1790,7 +1941,17 @@ class _RevisionNuevaPantallaState extends State<RevisionNuevaPantalla> {
             Row(
               children: [
                 if (m.url.isNotEmpty) ...[
-                  ClipRRect(borderRadius: BorderRadius.circular(8), child: FotoDeRed(urlDelSitio(m.url), ancho: 48, alto: 48)),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: RevisionGratisOffline.esFotoLocal(m.url)
+                        ? Image.file(
+                            RevisionGratisOffline.archivoFotoLocal(m.url),
+                            width: 48,
+                            height: 48,
+                            fit: BoxFit.cover,
+                          )
+                        : FotoDeRed(urlDelSitio(m.url), ancho: 48, alto: 48),
+                  ),
                   const SizedBox(width: 8),
                 ],
                 Expanded(
@@ -1995,18 +2156,46 @@ class RevisionListoPantalla extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final enColaOffline = aBool(visita['_pendiente_offline']);
     return Scaffold(
       backgroundColor: pal.pantalla(pal.superficie),
       appBar: AppBar(title: const Text('Listo'), automaticallyImplyLeading: false),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
-          const Padding(padding: EdgeInsets.only(top: 8, bottom: 6), child: Icon(Icons.check_circle_rounded, size: 56, color: _verde)),
-          Text('Revisión guardada', textAlign: TextAlign.center, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta)),
+          Padding(
+            padding: const EdgeInsets.only(top: 8, bottom: 6),
+            child: Icon(
+              enColaOffline ? Icons.cloud_done_rounded : Icons.check_circle_rounded,
+              size: 56,
+              color: enColaOffline ? _ambar : _verde,
+            ),
+          ),
+          Text(
+            enColaOffline ? 'Revisión guardada sin conexión' : 'Revisión guardada',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: pal.tinta),
+          ),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text('${txt(carro, 'titulo')} · ${txt(cliente, 'nombre')}', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.5, color: pal.gris)),
           ),
+          if (enColaOffline)
+            Container(
+              key: const ValueKey('rv_listo_offline_banner'),
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: pal.claro(const Color(0xFFFEF3C7)),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: _ambar.withValues(alpha: 0.45)),
+              ),
+              child: Text(
+                'Quedó en la cola del teléfono con sus fotos y se enviará sola apenas regrese el internet.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: pal.oscuro(_ambar)),
+              ),
+            ),
           ZonasDeRevision(zonas: aListaDeMapas(visita['zonas'])),
           if (txt(visita, 'proxima_fecha_txt').isNotEmpty)
             BloqueCheckin(

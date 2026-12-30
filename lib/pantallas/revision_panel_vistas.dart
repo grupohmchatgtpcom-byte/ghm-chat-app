@@ -227,20 +227,29 @@ class _SubCarrosNuevosState extends State<_SubCarrosNuevos> {
 
   Future<void> _cargar({bool mas = false}) async {
     final mio = ++_seq;
+    final q = <String, String>{
+      ...widget.query,
+      'periodo': _periodo,
+      'desde': '${mas ? _filas.length : 0}',
+      if (widget.buscar.isNotEmpty) 'q': widget.buscar,
+    };
     setState(() {
       _cargando = true;
       _error = null;
     });
+    if (!mas && _filas.isEmpty) {
+      final cache = await widget.api.leerCache('$_base/carros-nuevos', query: q);
+      if (cache != null && mounted && mio == _seq && _filas.isEmpty) {
+        setState(() {
+          _filas.addAll(aListaDeMapas(cache['filas']));
+          _mas = aBool(cache['mas']);
+          _total = cache.containsKey('total') ? aInt(cache['total']) : _filas.length;
+          _cargando = false;
+        });
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get(
-        '$_base/carros-nuevos',
-        query: {
-          ...widget.query,
-          'periodo': _periodo,
-          'desde': '${mas ? _filas.length : 0}',
-          if (widget.buscar.isNotEmpty) 'q': widget.buscar,
-        },
-      ));
+      final r = exigirExito(await widget.api.get('$_base/carros-nuevos', query: q));
       if (!mounted || mio != _seq) return;
       setState(() {
         if (!mas) _filas.clear();
@@ -252,7 +261,7 @@ class _SubCarrosNuevosState extends State<_SubCarrosNuevos> {
     } on ApiError catch (e) {
       if (!mounted || mio != _seq) return;
       setState(() {
-        _error = _textoDe(e);
+        if (_filas.isEmpty) _error = _textoDe(e);
         _cargando = false;
       });
     }
@@ -479,41 +488,47 @@ class _SubIngresosQrState extends State<_SubIngresosQr> {
     if (recargar) _cargar();
   }
 
+  void _aplicarIngresos(Map<String, dynamic> r, {required bool mas}) {
+    if (!mas) _filas.clear();
+    _filas.addAll(aListaDeMapas(r['filas']));
+    _porTienda = aListaDeMapas(r['por_tienda']);
+    _tieneBitacora = r.containsKey('tiene_bitacora') ? aBool(r['tiene_bitacora']) : true;
+    _entradasPeriodo = aInt(r['entradas_periodo']);
+    _escaneosPeriodo = aInt(r['escaneos_periodo']);
+    _clientesUnicos = aInt(r['clientes_unicos']);
+    _entradasHist = aInt(r['entradas_historico']);
+    _escaneosHist = aInt(r['escaneos_historico']);
+    _mas = aBool(r['mas']);
+    _cargando = false;
+  }
+
   Future<void> _cargar({bool mas = false}) async {
     final mio = ++_seq;
+    final q = <String, String>{
+      ...widget.query,
+      'periodo': _periodo,
+      'tipo': _tipo,
+      'desde': '${mas ? _filas.length : 0}',
+      if (widget.buscar.isNotEmpty) 'q': widget.buscar,
+    };
     setState(() {
       _cargando = true;
       _error = null;
     });
+    if (!mas && _filas.isEmpty) {
+      final cache = await widget.api.leerCache('$_base/ingresos', query: q);
+      if (cache != null && mounted && mio == _seq && _filas.isEmpty) {
+        setState(() => _aplicarIngresos(cache, mas: false));
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get(
-        '$_base/ingresos',
-        query: {
-          ...widget.query,
-          'periodo': _periodo,
-          'tipo': _tipo,
-          'desde': '${mas ? _filas.length : 0}',
-          if (widget.buscar.isNotEmpty) 'q': widget.buscar,
-        },
-      ));
+      final r = exigirExito(await widget.api.get('$_base/ingresos', query: q));
       if (!mounted || mio != _seq) return;
-      setState(() {
-        if (!mas) _filas.clear();
-        _filas.addAll(aListaDeMapas(r['filas']));
-        _porTienda = aListaDeMapas(r['por_tienda']);
-        _tieneBitacora = r.containsKey('tiene_bitacora') ? aBool(r['tiene_bitacora']) : true;
-        _entradasPeriodo = aInt(r['entradas_periodo']);
-        _escaneosPeriodo = aInt(r['escaneos_periodo']);
-        _clientesUnicos = aInt(r['clientes_unicos']);
-        _entradasHist = aInt(r['entradas_historico']);
-        _escaneosHist = aInt(r['escaneos_historico']);
-        _mas = aBool(r['mas']);
-        _cargando = false;
-      });
+      setState(() => _aplicarIngresos(r, mas: mas));
     } on ApiError catch (e) {
       if (!mounted || mio != _seq) return;
       setState(() {
-        _error = _textoDe(e);
+        if (_filas.isEmpty && _porTienda.isEmpty) _error = _textoDe(e);
         _cargando = false;
       });
     }
@@ -670,20 +685,28 @@ class _SubRevisionesState extends State<_SubRevisiones> {
 
   Future<void> _cargar({bool mas = false}) async {
     final mio = ++_seq;
+    final pagina = (mas ? _filas.length : 0) ~/ 30 + 1;
+    final q = <String, String>{
+      ...widget.query,
+      'pagina': '$pagina',
+      if (widget.buscar.isNotEmpty) 'q': widget.buscar,
+    };
     setState(() {
       _cargando = true;
       _error = null;
     });
+    if (!mas && _filas.isEmpty) {
+      final cache = await widget.api.leerCache('$_base/visitas', query: q);
+      if (cache != null && mounted && mio == _seq && _filas.isEmpty) {
+        setState(() {
+          _filas.addAll(aListaDeMapas(cache['filas']));
+          _mas = aBool(cache['mas']);
+          _cargando = false;
+        });
+      }
+    }
     try {
-      final pagina = (mas ? _filas.length : 0) ~/ 30 + 1;
-      final r = exigirExito(await widget.api.get(
-        '$_base/visitas',
-        query: {
-          ...widget.query,
-          'pagina': '$pagina',
-          if (widget.buscar.isNotEmpty) 'q': widget.buscar,
-        },
-      ));
+      final r = exigirExito(await widget.api.get('$_base/visitas', query: q));
       if (!mounted || mio != _seq) return;
       setState(() {
         if (!mas) _filas.clear();
@@ -694,7 +717,7 @@ class _SubRevisionesState extends State<_SubRevisiones> {
     } on ApiError catch (e) {
       if (!mounted || mio != _seq) return;
       setState(() {
-        _error = _textoDe(e);
+        if (_filas.isEmpty) _error = _textoDe(e);
         _cargando = false;
       });
     }
@@ -777,19 +800,27 @@ class _SubClientesState extends State<_SubClientes> {
 
   Future<void> _cargar({bool mas = false}) async {
     final mio = ++_seq;
+    final q = <String, String>{
+      ...widget.query,
+      'desde': '${mas ? _filas.length : 0}',
+      if (widget.buscar.isNotEmpty) 'q': widget.buscar,
+    };
     setState(() {
       _cargando = true;
       _error = null;
     });
+    if (!mas && _filas.isEmpty) {
+      final cache = await widget.api.leerCache('$_base/clientes', query: q);
+      if (cache != null && mounted && mio == _seq && _filas.isEmpty) {
+        setState(() {
+          _filas.addAll(aListaDeMapas(cache['filas']));
+          _mas = aBool(cache['mas']);
+          _cargando = false;
+        });
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get(
-        '$_base/clientes',
-        query: {
-          ...widget.query,
-          'desde': '${mas ? _filas.length : 0}',
-          if (widget.buscar.isNotEmpty) 'q': widget.buscar,
-        },
-      ));
+      final r = exigirExito(await widget.api.get('$_base/clientes', query: q));
       if (!mounted || mio != _seq) return;
       setState(() {
         if (!mas) _filas.clear();
@@ -800,7 +831,7 @@ class _SubClientesState extends State<_SubClientes> {
     } on ApiError catch (e) {
       if (!mounted || mio != _seq) return;
       setState(() {
-        _error = _textoDe(e);
+        if (_filas.isEmpty) _error = _textoDe(e);
         _cargando = false;
       });
     }
@@ -996,12 +1027,28 @@ class _SugerenciasState extends State<_Sugerencias> with AutomaticKeepAliveClien
 
   Future<void> _cargar() async {
     final mio = ++_pedido;
+    final q = <String, String>{...widget.query, 'desde': '0'};
     setState(() {
       _cargando = true;
       _fallo = null;
     });
+    if (_filas.isEmpty) {
+      final cache = await widget.api.leerCache('$_base/sugerencias', query: q);
+      if (cache != null && mounted && mio == _pedido && _filas.isEmpty) {
+        final filasCache = aListaDeMapas(cache['filas']);
+        setState(() {
+          _filas
+            ..clear()
+            ..addAll(filasCache);
+          _siguiente = filasCache.length;
+          _mas = aBool(cache['mas']);
+          _nuevas = aInt(cache['nuevas']);
+          _cargando = false;
+        });
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('$_base/sugerencias', query: {...widget.query, 'desde': '0'}));
+      final r = exigirExito(await widget.api.get('$_base/sugerencias', query: q));
       if (!mounted || mio != _pedido) return;
       final filas = aListaDeMapas(r['filas']);
       setState(() {
@@ -1020,7 +1067,7 @@ class _SugerenciasState extends State<_Sugerencias> with AutomaticKeepAliveClien
         _fallo = e;
         _cargando = false;
       });
-      if (_filas.isNotEmpty) avisoCorto(context, _textoDe(e), mal: true);
+      if (_filas.isNotEmpty && !e.sinRed) avisoCorto(context, _textoDe(e), mal: true);
     }
   }
 
@@ -1266,15 +1313,29 @@ class _PedidosPortalState extends State<_PedidosPortal> with AutomaticKeepAliveC
 
   Future<void> _cargar({bool mas = false}) async {
     final mio = ++_seq;
+    final q = <String, String>{...widget.query, 'desde': '${mas ? _filas.length : 0}'};
     setState(() {
       _cargando = true;
       _error = null;
     });
+    if (!mas && _filas.isEmpty) {
+      final cache = await widget.api.leerCache('$_base/pedidos', query: q);
+      if (cache != null && mounted && mio == _seq && _filas.isEmpty) {
+        final llegaron = aListaDeMapas(cache['filas']);
+        setState(() {
+          _filas
+            ..clear()
+            ..addAll(llegaron);
+          _mas = aBool(cache['mas']);
+          _pendientes = cache.containsKey('pendientes')
+              ? aInt(cache['pendientes'])
+              : _filas.where((f) => _esPendiente(txt(f, 'estado'))).length;
+          _cargando = false;
+        });
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get(
-        '$_base/pedidos',
-        query: {...widget.query, 'desde': '${mas ? _filas.length : 0}'},
-      ));
+      final r = exigirExito(await widget.api.get('$_base/pedidos', query: q));
       if (!mounted || mio != _seq) return;
       final llegaron = aListaDeMapas(r['filas']);
       setState(() {
@@ -1290,7 +1351,7 @@ class _PedidosPortalState extends State<_PedidosPortal> with AutomaticKeepAliveC
     } on ApiError catch (e) {
       if (!mounted || mio != _seq) return;
       setState(() {
-        _error = _textoDe(e);
+        if (_filas.isEmpty) _error = _textoDe(e);
         _cargando = false;
       });
     }
@@ -1562,12 +1623,19 @@ class _ClientePantallaState extends State<_ClientePantalla> {
   }
 
   Future<void> _cargar() async {
+    final ruta = '$_base/clientes/${widget.id}';
     setState(() => _error = null);
+    if (_c == null) {
+      final cache = await widget.api.leerCache(ruta);
+      if (cache != null && mounted && _c == null) {
+        setState(() => _c = aMapa(cache['cliente']));
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('$_base/clientes/${widget.id}'));
+      final r = exigirExito(await widget.api.get(ruta));
       if (mounted) setState(() => _c = aMapa(r['cliente']));
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = _textoDe(e));
+      if (mounted && _c == null) setState(() => _error = _textoDe(e));
     }
   }
 
@@ -1670,12 +1738,19 @@ class _TiendasState extends State<_Tiendas> with AutomaticKeepAliveClientMixin {
   }
 
   Future<void> _cargar() async {
+    const ruta = '$_base/tiendas';
     setState(() => _error = null);
+    if (_tiendas == null) {
+      final cache = await widget.api.leerCache(ruta);
+      if (cache != null && mounted && _tiendas == null) {
+        setState(() => _tiendas = aListaDeMapas(cache['tiendas']));
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('$_base/tiendas'));
+      final r = exigirExito(await widget.api.get(ruta));
       if (mounted) setState(() => _tiendas = aListaDeMapas(r['tiendas']));
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = _textoDe(e));
+      if (mounted && _tiendas == null) setState(() => _error = _textoDe(e));
     }
   }
 

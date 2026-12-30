@@ -9,7 +9,10 @@ import 'package:provider/provider.dart';
 import 'api/almacen_local.dart';
 import 'api/almacenamiento.dart';
 import 'api/avisos_push.dart';
+import 'api/bandeja_avisos.dart';
+import 'api/descarga_segundo_plano.dart';
 import 'api/fotos.dart';
+import 'api/gestor_colas_offline.dart';
 import 'api/telemetria.dart';
 import 'api/ubicacion_en_vivo.dart';
 import 'estado/app_estado.dart';
@@ -23,9 +26,37 @@ import 'ui/cambio_de_tema.dart';
 import 'ui/mapa_ubicacion.dart';
 import 'ui/tema.dart';
 
+/// Punto de entrada nativo en segundo plano para `SincronizarColasJobService` (`JobScheduler` con `NETWORK_TYPE_ANY`)
+/// cuando Android despierta el proceso tras recuperar señal con la pantalla apagada y sin `MainActivity` en memoria.
+@pragma('vm:entry-point')
+Future<void> sincronizarColasEnFondo() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  const canalJob = MethodChannel('ghm.chat/job_colas');
+  var reintentar = false;
+  try {
+    final res = await BandejaAvisos.sincronizarColasSinPantalla();
+    reintentar = res.quedanPendientes;
+  } catch (_) {
+    reintentar = true;
+  }
+  try {
+    await canalJob.invokeMethod<void>('listo', {'reintentar': reintentar});
+  } catch (_) {}
+}
+
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   final estado = AppEstado(local: AlmacenEnArchivos())..iniciar();
+  DescargaSegundoPlano.instancia.alSincronizarColas = () async {
+    final uid = estado.arranque?.usuarioId ?? 0;
+    if (estado.fase == Fase.lista && uid > 0) {
+      await GestorColasOffline.instancia.sincronizarTodo(estado.api, uid, local: estado.local);
+      final restantes = await GestorColasOffline.instancia.listarTodo(uid, local: estado.local);
+      return restantes.any((x) => !x.tieneError);
+    }
+    final r = await BandejaAvisos.sincronizarColasSinPantalla(localPrueba: estado.local);
+    return r.quedanPendientes;
+  };
   TelemetriaApp.configurar(estado.api);
   TelemetriaApp.instalarManejadores();
   // Los avisos con la app cerrada los atiende un motor aparte, que tiene que estar dicho antes de arrancar.

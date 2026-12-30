@@ -77,10 +77,13 @@ class CacheOffline {
     '/entregas-ghm/',
     '/devolucion-factura/',
     '/revision-gratis/',
+    '/solicitudes-deuda/',
+    '/olvido-marca/',
     '/cobro-cashea/',
     '/codigos-barras/',
     '/rutas/chat/',
     '/rutas/evaluar/',
+    '/planificacion-diaria/',
     '/planificacion/chat/',
     '/catalogo/',
     '/checkin-diario/',
@@ -135,7 +138,8 @@ class CacheOffline {
   /// Guarda una respuesta válida del servidor en disco y actualiza el índice MRU.
   Future<void> guardar(String ruta, Map<String, String>? query, Map<String, dynamic> respuesta) async {
     if (!esCacheable(ruta, query)) return;
-    if (!_esRespuestaValida(respuesta)) return;
+    final rNorm = _normalizarRuta(ruta);
+    if (!_esRespuestaValida(respuesta, rNorm)) return;
 
     final uid = usuarioId();
     final canonica = claveCanonica(ruta, query);
@@ -152,7 +156,6 @@ class CacheOffline {
     await _tocarIndice(uid, clave);
 
     // Alias cruzados para fichas (permite abrir por pedido_id aunque se haya precargado por mensaje_id).
-    final rNorm = _normalizarRuta(ruta);
     if (rNorm == '/ajax/pedido') {
       final pid = aInt(aMapa(limpia['pedido'])['pedido_id']);
       if (pid > 0) {
@@ -322,7 +325,7 @@ class CacheOffline {
     return t.startsWith('/') ? t : '/$t';
   }
 
-  static bool _esRespuestaValida(Map<String, dynamic> r) {
+  static bool _esRespuestaValida(Map<String, dynamic> r, [String rutaNorm = '']) {
     if (r.containsKey('success')) {
       final s = r['success'];
       if (!(s == true || s == 1 || s == '1')) return false;
@@ -330,6 +333,9 @@ class CacheOffline {
     if (r.containsKey('ok')) {
       final o = r['ok'];
       if (!(o == true || o == 1 || o == '1')) return false;
+    }
+    if (rutaNorm.startsWith('/rutas/chat/ficha/')) {
+      if (r['cliente'] is! Map || (r['cliente'] as Map).isEmpty) return false;
     }
     return true;
   }

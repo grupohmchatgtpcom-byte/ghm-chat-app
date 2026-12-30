@@ -532,6 +532,43 @@ class BandejaAvisos {
     return false;
   }
 
+  /// Despertar ligero de red (`SincronizarColasJobService`, `NETWORK_TYPE_ANY`): vacía las 15 colas offline
+  /// (incluyendo mensajes del chat, fotos diferidas y avisos de asistencia) incluso con la pantalla apagada o la app cerrada.
+  /// Devuelve si todavía quedan elementos pendientes sin error permanente (para pedir reintento a `JobScheduler`).
+  static Future<({int sincronizados, bool quedanPendientes})> sincronizarColasSinPantalla({
+    Api? apiPrueba,
+    AlmacenLocal? localPrueba,
+  }) async {
+    final local = localPrueba ?? AlmacenEnArchivos();
+    final api = apiPrueba ?? await _api();
+    if (api == null) return (sincronizados: 0, quedanPendientes: false);
+
+    try {
+      var uid = 0;
+      final rawArr = await local.leer('arranque');
+      if (rawArr != null && rawArr.isNotEmpty) {
+        try {
+          final dec = jsonDecode(rawArr);
+          if (dec is Map<String, dynamic>) uid = Arranque.fromJson(dec).usuarioId;
+        } catch (_) {}
+      }
+      if (uid <= 0) {
+        final j = await api.get('/arranque');
+        uid = Arranque.fromJson(j).usuarioId;
+        if (uid > 0) await local.guardar('arranque', jsonEncode(j));
+      }
+      if (uid <= 0) return (sincronizados: 0, quedanPendientes: false);
+
+      api.cacheOffline ??= CacheOffline(local, usuarioId: () => uid);
+      final subidos = await GestorColasOffline.instancia.sincronizarTodo(api, uid, local: local);
+      final restantes = await GestorColasOffline.instancia.listarTodo(uid, local: local);
+      final quedanSinError = restantes.any((x) => !x.tieneError);
+      return (sincronizados: subidos, quedanPendientes: quedanSinError);
+    } catch (_) {
+      return (sincronizados: 0, quedanPendientes: true);
+    }
+  }
+
   /// Push FCM silencioso (`tipo: 'sync_offline_turno'`) enviado en los turnos de 1:00 a. m. y 12:00 p. m.:
   /// despierta el motor en segundo plano sin sonar ni encender la pantalla, vacía colas pendientes y refresca
   /// los tableros principales en caché cuando el teléfono está en Wi-Fi.

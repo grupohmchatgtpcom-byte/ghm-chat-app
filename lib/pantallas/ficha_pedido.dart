@@ -4,14 +4,17 @@ import '../api/api.dart';
 import '../api/cache_offline.dart';
 import '../config.dart' show apiBase;
 import '../modelos/fichas.dart';
+import '../modelos/notificacion.dart' show AbreAviso, devolucionDelEnlace;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/soportes_pedido.dart';
 import 'asistencias_ranking.dart' show abrirPdfDeAsistencias;
 import 'comentarios.dart';
+import 'devolucion_factura.dart';
 import 'paso_pedido.dart';
 import 'pos_solicitud.dart';
+import 'proceso_devoluciones.dart';
 import 'visor_imagenes.dart';
 import '../ui/apariencia.dart';
 
@@ -202,6 +205,24 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
   Future<void> _segunSuForma(Map<String, dynamic> a, String clave) async {
     final tipo = txt(a, 'tipo');
     final url = txt(a, 'url');
+    final dev = devolucionDelEnlace(url);
+    if (dev != null && dev.abre == AbreAviso.devolucion && dev.id > 0) {
+      await _abrirDevolucionActiva(dev.id);
+      return;
+    }
+    if (clave == 'solicitar_devolucion' || (dev != null && dev.abre == AbreAviso.solicitarDevolucion)) {
+      final facId = (dev != null && dev.id > 0) ? dev.id : aInt(_pedido['factura_id']);
+      final msg = await abrirDevolucionFactura(
+        context,
+        api: widget.api,
+        facturaInicialId: facId > 0 ? facId : null,
+      );
+      if (!mounted || msg == null) return;
+      if (msg.isNotEmpty) avisoCorto(context, msg);
+      _cambio = true;
+      await _cargar();
+      return;
+    }
     if (tipo == 'pantalla') {
       await _enLaWeb(txt(a, 'titulo').isEmpty ? txt(a, 'label') : txt(a, 'titulo'), url);
       return;
@@ -302,7 +323,15 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
     );
   }
 
-  /// Una pantalla del sistema (la devolución de la factura): se abre en el navegador, que pide su sesión.
+  Future<void> _abrirDevolucionActiva(int devId) async {
+    if (devId <= 0) return;
+    final hecho = await abrirProcesoDevolucion(context, widget.api, id: devId);
+    if (!mounted || hecho != true) return;
+    _cambio = true;
+    await _cargar();
+  }
+
+  /// Una pantalla del sistema que aún no sea nativa: se abre en el navegador, que pide su sesión.
   Future<void> _enLaWeb(String titulo, String url) async {
     final abrir = await showModalBottomSheet<bool>(
       context: context,
@@ -427,7 +456,12 @@ class _FichaPedidoPantallaState extends State<FichaPedidoPantalla> {
             Sello('${e.icono} ${e.texto}', e.tono, grande: true),
           ],
         ),
-        if (devolucionDePedido(p) case final dev?) FranjaDevolucionPedido(info: dev, enTarjeta: false),
+        if (devolucionDePedido(p) case final dev?)
+          FranjaDevolucionPedido(
+            info: dev,
+            enTarjeta: false,
+            alTocar: dev.id > 0 ? () => _abrirDevolucionActiva(dev.id) : null,
+          ),
         if (aBool(p['eliminacion_pendiente']))
           Container(
             margin: const EdgeInsets.only(top: 10),

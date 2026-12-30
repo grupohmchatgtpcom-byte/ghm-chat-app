@@ -14,6 +14,7 @@ import '../ui/herramientas_chat.dart' show HerramientasDelChat;
 import 'almacen_local.dart';
 import 'agenda_offline.dart';
 import 'api.dart';
+import 'borradores.dart';
 import 'catalogo_offline.dart';
 import 'cobros_offline.dart';
 import 'descarga_segundo_plano.dart';
@@ -573,6 +574,9 @@ class SincronizadorOffline extends ChangeNotifier {
       if (turnoProgramado != null) {
         await local.guardar('u${uid}_off_sync_turno_auto', turnoProgramado);
       }
+      if (turnoProgramado == null || turnoProgramado.endsWith('_01')) {
+        unawaited(Borrador.limpiarVencidos(local: local, ahora: ahora));
+      }
     } on DescargaCatalogoCancelada {
       // Cancelado por cambio a datos móviles o por el usuario.
     } on ApiError catch (e) {
@@ -712,6 +716,8 @@ class SincronizadorOffline extends ChangeNotifier {
 
     final fichas = <({String ruta, Map<String, String> query})>[];
     final vistos = <String>{};
+    final idsSolicitudDeuda = <int>{};
+    final idsOlvidoMarca = <int>{};
 
     for (final c in elegidos) {
       final listaMensajes = mensajesPorChat[c.id] ?? const <Mensaje>[];
@@ -746,6 +752,14 @@ class SincronizadorOffline extends ChangeNotifier {
             if (vid <= 0) continue;
             ruta = '/mi-panel/verificacion-pagos-tienda/$vid/detalle';
             query = const {};
+          case TipoFicha.solicitudDeuda:
+            final sdid = aInt(f.snapshot['id']) > 0 ? aInt(f.snapshot['id']) : f.entidadId;
+            if (sdid > 0 && idsSolicitudDeuda.length < 40) idsSolicitudDeuda.add(sdid);
+            continue;
+          case TipoFicha.olvidoMarca:
+            final omid = aInt(f.snapshot['id']) > 0 ? aInt(f.snapshot['id']) : f.entidadId;
+            if (omid > 0 && idsOlvidoMarca.length < 40) idsOlvidoMarca.add(omid);
+            continue;
           default:
             continue;
         }
@@ -756,6 +770,15 @@ class SincronizadorOffline extends ChangeNotifier {
         }
       }
       if (fichas.length >= 20) break;
+    }
+
+    if (idsSolicitudDeuda.isNotEmpty) {
+      final ordenados = idsSolicitudDeuda.toList()..sort();
+      fichas.add((ruta: '/solicitudes-deuda/estado-lote', query: {'ids': ordenados.join(',')}));
+    }
+    if (idsOlvidoMarca.isNotEmpty) {
+      final ordenados = idsOlvidoMarca.toList()..sort();
+      fichas.add((ruta: '/olvido-marca/estado-lote', query: {'ids': ordenados.join(',')}));
     }
 
     await _correrEnLotes<({String ruta, Map<String, String> query})>(fichas, 4, abortar, (f) async {
@@ -1183,6 +1206,44 @@ class SincronizadorOffline extends ChangeNotifier {
           pedirSeguro('/mi-panel/entregas-ghm/resumen'),
           pedirSeguro('/mi-panel/entregas-ghm/lista'),
         ]);
+      }());
+    }
+
+    if (p.ve('solicitudes_deuda') || clavesHerr.contains('solicitud_deuda')) {
+      bloques.add(() async {
+        await Future.wait([
+          if (p.ve('solicitudes_deuda')) pedirSeguro('/mi-panel/solicitudes-deuda/resumen'),
+          if (p.ve('solicitudes_deuda'))
+            pedirSeguro('/solicitudes-deuda/datos', query: const {'estado': 'todos'}),
+          pedirSeguro('/solicitudes-deuda/datos', query: const {'estado': 'pendiente'}),
+        ]);
+        if (p.ve('solicitudes_deuda')) count++;
+      }());
+    }
+
+    if (p.ve('revision_gratis') || clavesHerr.contains('revision_gratis')) {
+      bloques.add(() async {
+        await Future.wait([
+          if (clavesHerr.contains('revision_gratis') || p.ve('revision_gratis'))
+            pedirSeguro('/revision-gratis/inicio'),
+          if (p.ve('revision_gratis')) ...[
+            pedirSeguro('/mi-panel/revision-gratis/inicio'),
+            pedirSeguro('/mi-panel/revision-gratis/datos', query: const {'periodo': 'mes'}),
+            pedirSeguro('/mi-panel/revision-gratis/por-contactar', query: const {'desde': '0'}),
+            pedirSeguro('/mi-panel/revision-gratis/sugerencias', query: const {'desde': '0'}),
+            pedirSeguro('/mi-panel/revision-gratis/pedidos', query: const {'desde': '0'}),
+            pedirSeguro('/mi-panel/revision-gratis/carros-nuevos', query: const {'periodo': 'todos', 'desde': '0'}),
+            pedirSeguro('/mi-panel/revision-gratis/ingresos', query: const {'periodo': 'mes', 'tipo': 'todos', 'desde': '0'}),
+            pedirSeguro('/mi-panel/revision-gratis/visitas', query: const {'pagina': '1'}),
+          ],
+        ]);
+        if (p.ve('revision_gratis')) count++;
+      }());
+    }
+
+    if (clavesHerr.contains('olvido_marca')) {
+      bloques.add(() async {
+        await pedirSeguro('/olvido-marca/datos');
       }());
     }
 

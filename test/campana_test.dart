@@ -103,6 +103,13 @@ void main() {
 
     expect(destinoDeAviso(Notificacion.fromJson(avisoJson(id: '5', link: 'https://x/sells/8')), tengoElChat: mios).abre, AbreAviso.enlace);
     expect(destinoDeAviso(Notificacion.fromJson(avisoJson(id: '6')), tengoElChat: mios).abre, AbreAviso.nada);
+
+    // Devoluciones y reembolsos abren directo su pantalla nativa en la app.
+    final dev = Notificacion.fromJson(avisoJson(id: '7', link: 'https://sistema.grupohmvenezuela.com/return-requests/113'));
+    expect(destinoDeAviso(dev, tengoElChat: mios), (abre: AbreAviso.devolucion, tipo: 'devolucion', id: 113));
+    final solDev = Notificacion.fromJson(avisoJson(id: '8', link: 'https://sistema.grupohmvenezuela.com/return-requests/create?transaction_id=45'));
+    expect(destinoDeAviso(solDev, tengoElChat: mios), (abre: AbreAviso.solicitarDevolucion, tipo: 'devolucion', id: 45));
+    expect(devolucionDelEnlace('/return-requests'), (abre: AbreAviso.solicitarDevolucion, id: 0));
   });
 
   test('la bandeja: marcar una se ve al instante; «todas» solo cuando el servidor dice que sí', () async {
@@ -233,6 +240,67 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('No tienes notificaciones.'), findsOneWidget);
     expect(find.text('Todo leído'), findsOneWidget);
+    campana.dispose();
+  });
+
+  testWidgets('tocar un aviso de devolución abre ProcesoDevolucionPantalla nativo sin salir a la web', (tester) async {
+    telefono(tester);
+    final pedidas = <http.Request>[];
+    final api = Api(cliente: MockClient((r) async {
+      pedidas.add(r);
+      if (r.url.path.endsWith('/notificaciones')) {
+        return respuestaJson({
+          'success': true,
+          'no_leidas': 1,
+          'items': [
+            avisoJson(
+              id: 'd113',
+              msg: 'La solicitud de devolución #113 (factura 136107) está "Pendiente" y espera el paso: Verificada por Almacén.',
+              link: 'https://sistema.grupohmvenezuela.com/return-requests/113',
+              icono: '↩️',
+            ),
+          ],
+        });
+      }
+      if (r.url.path.endsWith('/leer')) return respuestaJson({'success': true});
+      if (r.url.path.endsWith('/mi-panel/proceso/devoluciones/113')) {
+        return respuestaJson({
+          'success': true,
+          'id': 113,
+          'folio': 'Devolución #113',
+          'factura': '136107',
+          'cliente': 'GABRIEL ALEJANDRO RUIZ ROJAS',
+          'tipo': 'contado',
+          'tipo_label': 'Contado',
+          'monto': 61.75,
+          'tienda': 'GHM OIL GTO',
+          'solicitante': 'DAVID CONTRERAS',
+          'hace': 'Hoy',
+          'estado': 'pendiente',
+          'estado_label': 'Pendiente',
+          'motivo': 'Cambio de aceite',
+          'acciones': ['verificar', 'rechazar'],
+          'lineas': [],
+          'factura_info': {'numero': '136107', 'fecha': '30/12/2026', 'total': 61.75},
+          'historial': [],
+          'admite_fotos': true,
+          'pide_rostro': true,
+          'url': 'https://sistema.grupohmvenezuela.com/return-requests/113',
+        });
+      }
+      return respuestaJson({'ok': true});
+    }));
+    final campana = CampanaEstado(api, observarCicloDeVida: false);
+    await tester.pumpWidget(MaterialApp(home: NotificacionesPantalla(campana: campana)));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Toca para ver la devolución'), findsOneWidget);
+    await tester.tap(find.textContaining('solicitud de devolución #113').first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Verificar la mercancía · #113'), findsOneWidget);
+    expect(find.text('GABRIEL ALEJANDRO RUIZ ROJAS'), findsOneWidget);
+    expect(pedidas.any((r) => r.url.path.endsWith('/mi-panel/proceso/devoluciones/113')), isTrue);
     campana.dispose();
   });
 }

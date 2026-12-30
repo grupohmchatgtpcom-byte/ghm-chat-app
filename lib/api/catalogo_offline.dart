@@ -208,6 +208,10 @@ class CatalogoOffline {
   final Set<String> _fotosExistentes = {};
   final Set<String> _fotosEnVuelo = {};
   final Map<String, DatosAlmacenOffline> _cacheRam = {};
+  final ValueNotifier<int> cambiosPublicaciones = ValueNotifier<int>(0);
+  final Map<int, int> _publicacionesPorUsuario = {};
+
+  int publicacionesEnMemoria(int uid) => uid <= 0 ? 0 : (_publicacionesPorUsuario[uid] ?? 0);
   final List<String> _ordenRam = [];
   final Map<int, Map<int, ResumenAlmacenOffline>> _indicesRam = {};
 
@@ -1717,11 +1721,17 @@ class CatalogoOffline {
   Future<List<Map<String, dynamic>>> leerColaPublicaciones(AlmacenLocal? local, int usuarioId) async {
     if (local == null) return const [];
     final crudo = await local.leer(_claveCola(usuarioId));
-    if (crudo == null || crudo.isEmpty) return const [];
+    if (crudo == null || crudo.isEmpty) {
+      if (usuarioId > 0) _publicacionesPorUsuario[usuarioId] = 0;
+      return const [];
+    }
     try {
       final dec = jsonDecode(crudo);
-      return aListaDeMapas(dec);
+      final lista = aListaDeMapas(dec);
+      if (usuarioId > 0) _publicacionesPorUsuario[usuarioId] = lista.length;
+      return lista;
     } catch (_) {
+      if (usuarioId > 0) _publicacionesPorUsuario[usuarioId] = 0;
       return const [];
     }
   }
@@ -1742,6 +1752,28 @@ class CatalogoOffline {
       'cuerpo': cuerpo,
     });
     await local.guardar(_claveCola(usuarioId), jsonEncode(lista));
+    if (usuarioId > 0) _publicacionesPorUsuario[usuarioId] = lista.length;
+    cambiosPublicaciones.value++;
+  }
+
+  Future<void> descartarPublicacion(AlmacenLocal? local, int usuarioId, String id) async {
+    if (local == null || usuarioId <= 0 || id.isEmpty) return;
+    final lista = List<Map<String, dynamic>>.from(await leerColaPublicaciones(local, usuarioId));
+    lista.removeWhere((x) => aTexto(x['id']) == id);
+    _publicacionesPorUsuario[usuarioId] = lista.length;
+    if (lista.isEmpty) {
+      puedeHaberPublicacionesPendientes = _publicacionesPorUsuario.values.any((c) => c > 0);
+      if (local is AlmacenEnArchivos) {
+        await local.borrar(_claveCola(usuarioId));
+      } else if (local is AlmacenEnMemoria) {
+        await local.borrar(_claveCola(usuarioId));
+      } else {
+        await local.guardar(_claveCola(usuarioId), '[]');
+      }
+    } else {
+      await local.guardar(_claveCola(usuarioId), jsonEncode(lista));
+    }
+    cambiosPublicaciones.value++;
   }
 
   /// Envía al servidor las publicaciones de catálogo guardadas sin conexión.
@@ -1749,7 +1781,8 @@ class CatalogoOffline {
     if (local == null) return 0;
     final lista = await leerColaPublicaciones(local, usuarioId);
     if (lista.isEmpty) {
-      puedeHaberPublicacionesPendientes = false;
+      if (usuarioId > 0) _publicacionesPorUsuario[usuarioId] = 0;
+      puedeHaberPublicacionesPendientes = _publicacionesPorUsuario.values.any((c) => c > 0);
       return 0;
     }
 
@@ -1781,7 +1814,8 @@ class CatalogoOffline {
     }
 
     if (restantes.isEmpty) {
-      puedeHaberPublicacionesPendientes = false;
+      if (usuarioId > 0) _publicacionesPorUsuario[usuarioId] = 0;
+      puedeHaberPublicacionesPendientes = _publicacionesPorUsuario.values.any((c) => c > 0);
       if (local is AlmacenEnArchivos) {
         await local.borrar(_claveCola(usuarioId));
       } else if (local is AlmacenEnMemoria) {
@@ -1790,7 +1824,11 @@ class CatalogoOffline {
         await local.guardar(_claveCola(usuarioId), '[]');
       }
     } else {
+      if (usuarioId > 0) _publicacionesPorUsuario[usuarioId] = restantes.length;
       await local.guardar(_claveCola(usuarioId), jsonEncode(restantes));
+    }
+    if (publicados > 0 || restantes.length != lista.length) {
+      cambiosPublicaciones.value++;
     }
     return publicados;
   }

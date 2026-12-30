@@ -132,6 +132,133 @@ class Borrador {
     _espera?.cancel();
     _cerrado = true;
   }
+
+  /// Limpia carpetas huérfanas bajo `/borradores` y JSON de formularios (`u<id>_borrador_*`) vencidos hace más de [maxEdad]
+  /// (por defecto 7 días), sin tocar jamás carpetas de colas offline ni borradores de conteo en cola (`*_conteos_offline_cola`).
+  static Future<int> limpiarVencidos({
+    AlmacenLocal? local,
+    Duration maxEdad = const Duration(days: 7),
+    DateTime Function()? ahora,
+  }) async {
+    final hoy = (ahora ?? DateTime.now)();
+    var limpiados = 0;
+
+    // 1. Recolecta claves protegidas de conteos de inventario en cola para no tocarlas nunca.
+    final protegidas = <String>{};
+    if (local is AlmacenEnMemoria) {
+      for (final e in local.datos.entries) {
+        if (e.key.endsWith('_conteos_offline_cola') && e.value.isNotEmpty) {
+          try {
+            final dec = jsonDecode(e.value);
+            if (dec is List) {
+              for (final x in dec) {
+                if (aTexto(x).isNotEmpty) protegidas.add(aTexto(x));
+              }
+            }
+          } catch (_) {}
+        }
+      }
+    } else if (local is AlmacenEnArchivos) {
+      try {
+        final baseApp = await getApplicationSupportDirectory();
+        final dirChat = Directory('${baseApp.path}/chat_local');
+        if (await dirChat.exists()) {
+          await for (final ent in dirChat.list(followLinks: false)) {
+            if (ent is! File || !ent.path.endsWith('_conteos_offline_cola.json')) continue;
+            try {
+              final dec = jsonDecode(await ent.readAsString());
+              if (dec is List) {
+                for (final x in dec) {
+                  if (aTexto(x).isNotEmpty) protegidas.add(aTexto(x));
+                }
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    bool jsonEstaVigente(String? raw) {
+      if (raw == null || raw.isEmpty) return false;
+      try {
+        final d = jsonDecode(raw);
+        if (d is! Map<String, dynamic>) return false;
+        final ts = DateTime.tryParse(aTexto(d['_guardado']));
+        if (ts == null) return false;
+        return hoy.difference(ts) <= maxEdad;
+      } catch (_) {
+        return false;
+      }
+    }
+
+    // 2. Limpia subcarpetas de copias en `/borradores` cuya edad supere `maxEdad` y no tengan JSON vigente.
+    try {
+      final baseRuta = carpetaDePrueba?.path ?? '${(await getApplicationSupportDirectory()).path}/borradores';
+      final raiz = Directory(baseRuta);
+      if (await raiz.exists()) {
+        await for (final ent in raiz.list(followLinks: false)) {
+          if (ent is! Directory) continue;
+          final nombre = ent.uri.pathSegments.where((s) => s.isNotEmpty).lastOrNull ?? '';
+          if (nombre.isEmpty || protegidas.contains(nombre)) continue;
+          final rawJson = local != null ? await local.leer(nombre) : null;
+          if (jsonEstaVigente(rawJson)) continue;
+
+          DateTime? ultimaModArchivos;
+          await for (final arch in ent.list(recursive: true, followLinks: false)) {
+            if (arch is! File) continue;
+            try {
+              final mod = (await arch.stat()).modified;
+              if (ultimaModArchivos == null || mod.isAfter(ultimaModArchivos)) {
+                ultimaModArchivos = mod;
+              }
+            } catch (_) {}
+          }
+          final ultimaMod = ultimaModArchivos ?? (await ent.stat()).modified;
+          if (hoy.difference(ultimaMod) > maxEdad) {
+            await ent.delete(recursive: true);
+            if (local != null) await local.guardar(nombre, '');
+            limpiados++;
+          }
+        }
+      }
+    } catch (_) {}
+
+    // 3. Limpia entradas JSON `u<uid>_borrador_*` vencidas en `AlmacenLocal`.
+    final reBorrador = RegExp(r'^u\d+_borrador_');
+    if (local is AlmacenEnMemoria) {
+      final aBorrar = <String>[];
+      for (final e in local.datos.entries) {
+        if (!reBorrador.hasMatch(e.key) || protegidas.contains(e.key) || e.value.isEmpty) continue;
+        if (!jsonEstaVigente(e.value)) aBorrar.add(e.key);
+      }
+      for (final k in aBorrar) {
+        local.datos.remove(k);
+        limpiados++;
+      }
+    } else if (local is AlmacenEnArchivos) {
+      try {
+        final baseApp = await getApplicationSupportDirectory();
+        final dirChat = Directory('${baseApp.path}/chat_local');
+        if (await dirChat.exists()) {
+          await for (final ent in dirChat.list(followLinks: false)) {
+            if (ent is! File || !ent.path.endsWith('.json')) continue;
+            final nombreArch = ent.uri.pathSegments.last;
+            final clave = nombreArch.substring(0, nombreArch.length - 5);
+            if (!reBorrador.hasMatch(clave) || protegidas.contains(clave)) continue;
+            try {
+              final raw = await ent.readAsString();
+              if (!jsonEstaVigente(raw)) {
+                await ent.delete();
+                limpiados++;
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    return limpiados;
+  }
 }
 
 /// «Tienes [titulo] a medias»: true = seguir; false = empezar otro (y se descarta). Como el del cobro. El «atrás» del

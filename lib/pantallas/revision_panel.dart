@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../modelos/fichas.dart';
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
@@ -103,43 +104,53 @@ class _RevisionPanelPantallaState extends State<RevisionPanelPantalla> {
     _cargar();
   }
 
+  void _aplicarInicio(Map<String, dynamic> r, {bool notificarSinAcceso = true}) {
+    final ver = aBool(r['ver']);
+    final gestionar = aBool(r['gestionar']);
+    var inicial = ver ? 'resumen' : (gestionar ? 'tiendas' : '');
+    var subBuzon = 'sugerencias';
+    if (widget.pestana == pestanaSugerencias) {
+      if (ver) {
+        inicial = 'buzon';
+        subBuzon = 'sugerencias';
+      } else if (notificarSinAcceso) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) avisoCorto(context, 'No tienes acceso a las sugerencias de los clientes.');
+        });
+      }
+    } else if (widget.pestana == 'buzon' && ver) {
+      inicial = 'buzon';
+    } else if (widget.pestana == 'actividad' && ver) {
+      inicial = 'actividad';
+    } else if (widget.pestana == 'tiendas' && gestionar) {
+      inicial = 'tiendas';
+    }
+    _inicio = r;
+    _tabActiva = inicial;
+    _subBuzon = subBuzon;
+    _visitadas.clear();
+    if (inicial.isNotEmpty) _visitadas.add(inicial);
+    if (r.containsKey('sugerencias_nuevas')) _nuevasSugResumen = aInt(r['sugerencias_nuevas']);
+    if (r.containsKey('pedidos_pendientes')) _pendientesPedResumen = aInt(r['pedidos_pendientes']);
+  }
+
   Future<void> _cargar() async {
     setState(() => _error = null);
+    if (_inicio == null) {
+      final cache = await widget.api.leerCache('$_base/inicio');
+      if (cache != null && mounted && _inicio == null) {
+        setState(() => _aplicarInicio(cache, notificarSinAcceso: false));
+      }
+    }
     try {
       final r = exigirExito(await widget.api.get('$_base/inicio'));
       if (!mounted) return;
       final ver = aBool(r['ver']);
-      final gestionar = aBool(r['gestionar']);
-      var inicial = ver ? 'resumen' : (gestionar ? 'tiendas' : '');
-      var subBuzon = 'sugerencias';
-      if (widget.pestana == pestanaSugerencias) {
-        if (ver) {
-          inicial = 'buzon';
-          subBuzon = 'sugerencias';
-        } else {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) avisoCorto(context, 'No tienes acceso a las sugerencias de los clientes.');
-          });
-        }
-      } else if (widget.pestana == 'buzon' && ver) {
-        inicial = 'buzon';
-      } else if (widget.pestana == 'actividad' && ver) {
-        inicial = 'actividad';
-      } else if (widget.pestana == 'tiendas' && gestionar) {
-        inicial = 'tiendas';
-      }
-      setState(() {
-        _inicio = r;
-        _tabActiva = inicial;
-        _subBuzon = subBuzon;
-        _visitadas.clear();
-        if (inicial.isNotEmpty) _visitadas.add(inicial);
-        if (r.containsKey('sugerencias_nuevas')) _nuevasSugResumen = aInt(r['sugerencias_nuevas']);
-        if (r.containsKey('pedidos_pendientes')) _pendientesPedResumen = aInt(r['pedidos_pendientes']);
-      });
+      setState(() => _aplicarInicio(r));
       if (ver) _cargarResumenPedidos();
     } on ApiError catch (e) {
       if (!mounted) return;
+      if (_inicio != null && e.sinRed) return;
       setState(() {
         if (e.status == 403 && !e.sinRed) {
           _sinAcceso = true;
@@ -962,29 +973,52 @@ class _ResumenState extends State<_Resumen> with AutomaticKeepAliveClientMixin {
     _cargar();
   }
 
+  void _aplicarDatosResumen(Map<String, dynamic> r) {
+    final nContactar = aInt(r['por_contactar']);
+    _d = r;
+    _porContactarTotal = nContactar;
+    if (nContactar <= 0) {
+      _contactar.clear();
+      _masContactar = false;
+      _cargandoContactar = false;
+    }
+  }
+
   Future<void> _cargar() async {
     final mio = ++_seqDatos;
+    final qDatos = <String, String>{...widget.query, 'periodo': _periodo};
     setState(() => _error = null);
+    final cache = await widget.api.leerCache('$_base/datos', query: qDatos);
+    if (cache != null && mounted && mio == _seqDatos && _d == null) {
+      setState(() => _aplicarDatosResumen(cache));
+      if (aInt(cache['por_contactar']) > 0 && _contactar.isEmpty) {
+        unawaited(_prePintarPorContactarCache());
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('$_base/datos', query: {...widget.query, 'periodo': _periodo}));
+      final r = exigirExito(await widget.api.get('$_base/datos', query: qDatos));
       if (!mounted || mio != _seqDatos) return;
       final nContactar = aInt(r['por_contactar']);
-      setState(() {
-        _d = r;
-        _porContactarTotal = nContactar;
-        if (nContactar <= 0) {
-          _contactar.clear();
-          _masContactar = false;
-          _cargandoContactar = false;
-        }
-      });
+      setState(() => _aplicarDatosResumen(r));
       widget.alDatos?.call(r);
       if (nContactar > 0) {
         _cargarPorContactar();
       }
     } on ApiError catch (e) {
-      if (mounted && mio == _seqDatos) setState(() => _error = _textoDe(e));
+      if (mounted && mio == _seqDatos && _d == null) setState(() => _error = _textoDe(e));
     }
+  }
+
+  Future<void> _prePintarPorContactarCache() async {
+    final cache = await widget.api.leerCache('$_base/por-contactar', query: {...widget.query, 'desde': '0'});
+    if (cache == null || !mounted || _contactar.isNotEmpty) return;
+    final filas = aListaDeMapas(cache['filas']);
+    setState(() {
+      _contactar
+        ..clear()
+        ..addAll(filas);
+      _masContactar = aBool(cache['mas']);
+    });
   }
 
   Future<void> _cargarPorContactar({bool mas = false}) async {
@@ -1065,6 +1099,11 @@ class _ResumenState extends State<_Resumen> with AutomaticKeepAliveClientMixin {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(12, 10, 12, 116),
         children: [
+          if (esRespuestaOffline(d))
+            BannerDatosOffline(
+              guardadoEn: fechaRespuestaOffline(d),
+              alReintentar: _cargar,
+            ),
           _SegmentoIos<String>(
             opciones: _periodos,
             valor: _periodo,

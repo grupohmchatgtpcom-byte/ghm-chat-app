@@ -3,11 +3,25 @@ import 'package:flutter/services.dart';
 
 /// Detecta el estado de conexión y si el teléfono está en Wi-Fi (o Ethernet) mediante `MainActivity.kt` (`ghm.chat/red`).
 class RedTelefono {
-  RedTelefono._();
+  RedTelefono._() {
+    conectadoActual.addListener(() {
+      final actual = conectadoActual.value;
+      if (actual == true && _previoConectado == false) {
+        ultimaReconexion = DateTime.now();
+      }
+      _previoConectado = actual;
+    });
+  }
 
   static final RedTelefono instancia = RedTelefono._();
 
   static const _canal = MethodChannel('ghm.chat/red');
+
+  bool? _previoConectado;
+
+  /// Marca de tiempo de la última transición confirmada de sin red (`false`) a conectado (`true`).
+  /// Permite que `Api.sinRedReciente` se limpie al instante en cuanto vuelve la señal.
+  DateTime? ultimaReconexion;
 
   /// Para pruebas sin plataforma Android: si no es null, evita invocar el [MethodChannel].
   @visibleForTesting
@@ -27,6 +41,9 @@ class RedTelefono {
 
   /// Devuelve `true` cuando se sabe con certeza que el dispositivo NO tiene conexión a internet activa.
   bool get sinConexionConfirmada => (conectadoDePrueba ?? conectadoActual.value) == false;
+
+  /// Devuelve `true` cuando se ha confirmado explícitamente que sí hay conexión activa.
+  bool get conexionConfirmada => (conectadoDePrueba ?? conectadoActual.value) == true;
 
   void iniciarEscucha() {
     if (_escuchando || wifiDePrueba != null || conectadoDePrueba != null) return;

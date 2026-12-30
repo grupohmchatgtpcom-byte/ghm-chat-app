@@ -15,10 +15,14 @@ import '../api/clientes_nuevos_offline.dart';
 import '../api/cobros_offline.dart';
 import '../api/compartir_entrante.dart';
 import '../api/conteos_offline.dart';
+import '../api/descarga_segundo_plano.dart';
+import '../api/ficha_credito_offline.dart';
 import '../api/fotos.dart';
+import '../api/gestor_colas_offline.dart';
 import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
 import '../api/predespacho_offline.dart';
+import '../api/revision_gratis_offline.dart';
 import '../api/rutas_entrega_offline.dart';
 import '../api/sesion.dart';
 import '../api/sincronizador_offline.dart';
@@ -29,6 +33,7 @@ import '../config.dart';
 import '../modelos/arranque.dart';
 import '../modelos/cuentas.dart';
 import '../modelos/util.dart';
+import 'mi_aviso_estado.dart';
 
 /// En qué está la app: comprobando el token guardado, sin teléfono vinculado,
 /// sin red al arrancar, o lista para chatear.
@@ -125,6 +130,25 @@ class AppEstado extends ChangeNotifier {
     AvisosPush.instancia.enOtraCuenta = c != null;
   }
 
+  void _cargarColasUsuario(int uid) {
+    if (uid <= 0) return;
+    GestorColasOffline.instancia.registrarUsuarioActivo(uid);
+    unawaited(ColaClientesNuevosOffline.instancia.cargar(uid, local: local));
+    unawaited(ColaFichaCreditoOffline.instancia.cargar(uid, local: local));
+    unawaited(ColaPedidosOffline.instancia.cargar(uid, local: local));
+    unawaited(ColaVisitasOffline.instancia.cargar(uid, local: local));
+    unawaited(ColaCobrosOffline.instancia.cargar(uid, local: local));
+    unawaited(ColaCheckinDiarioOffline.instancia.cargar(uid, local: local));
+    unawaited(ColaPredespachoOffline.instancia.cargar(uid, local: local));
+    unawaited(ColaEntregasRutaOffline.instancia.cargar(uid, local: local));
+    unawaited(ColaRevisionGratisOffline.instancia.cargar(uid, local: local));
+    if (local != null) {
+      unawaited(MiAvisoEstado.leerColaDe(local, uid));
+      unawaited(CatalogoOffline.instancia.leerColaPublicaciones(local, uid));
+      unawaited(ColaConteosOffline.instancia.listarPendientes(local, uid));
+    }
+  }
+
   /// La lista de personas en cuya cuenta puede entrar, con el token del teléfono del Admin.
   Future<ListaDeCuentas> buscarCuentas(String texto) async {
     final principal = _tokenPrincipal ?? api.token ?? '';
@@ -172,13 +196,7 @@ class AppEstado extends ChangeNotifier {
     _ponerCuenta(cuenta);
     api.token = token;
     arranque = Arranque.fromJson(j);
-    unawaited(ColaClientesNuevosOffline.instancia.cargar(arranque!.usuarioId, local: local));
-    unawaited(ColaPedidosOffline.instancia.cargar(arranque!.usuarioId, local: local));
-    unawaited(ColaVisitasOffline.instancia.cargar(arranque!.usuarioId, local: local));
-    unawaited(ColaCobrosOffline.instancia.cargar(arranque!.usuarioId, local: local));
-    unawaited(ColaCheckinDiarioOffline.instancia.cargar(arranque!.usuarioId, local: local));
-    unawaited(ColaPredespachoOffline.instancia.cargar(arranque!.usuarioId, local: local));
-    unawaited(ColaEntregasRutaOffline.instancia.cargar(arranque!.usuarioId, local: local));
+    _cargarColasUsuario(arranque!.usuarioId);
     await local?.guardar(_claveArranque, jsonEncode(j));
     await _recordar(cuenta.usuario);
     avisoCuenta = null;
@@ -278,13 +296,7 @@ class AppEstado extends ChangeNotifier {
       unawaited(PosOffline.preparar());
       unawaited(CobrosOffline.instancia.preparar());
       unawaited(AgendaOffline.instancia.preparar());
-      unawaited(ColaClientesNuevosOffline.instancia.cargar(guardado.usuarioId, local: local));
-      unawaited(ColaPedidosOffline.instancia.cargar(guardado.usuarioId, local: local));
-      unawaited(ColaVisitasOffline.instancia.cargar(guardado.usuarioId, local: local));
-      unawaited(ColaCobrosOffline.instancia.cargar(guardado.usuarioId, local: local));
-      unawaited(ColaCheckinDiarioOffline.instancia.cargar(guardado.usuarioId, local: local));
-      unawaited(ColaPredespachoOffline.instancia.cargar(guardado.usuarioId, local: local));
-      unawaited(ColaEntregasRutaOffline.instancia.cargar(guardado.usuarioId, local: local));
+      _cargarColasUsuario(guardado.usuarioId);
       fase = Fase.lista;
       notifyListeners();
       AvisosPush.instancia.iniciar(api);
@@ -356,13 +368,7 @@ class AppEstado extends ChangeNotifier {
       unawaited(PosOffline.preparar());
       unawaited(CobrosOffline.instancia.preparar());
       unawaited(AgendaOffline.instancia.preparar());
-      unawaited(ColaClientesNuevosOffline.instancia.cargar(arranque!.usuarioId, local: local));
-      unawaited(ColaPedidosOffline.instancia.cargar(arranque!.usuarioId, local: local));
-      unawaited(ColaVisitasOffline.instancia.cargar(arranque!.usuarioId, local: local));
-      unawaited(ColaCobrosOffline.instancia.cargar(arranque!.usuarioId, local: local));
-      unawaited(ColaCheckinDiarioOffline.instancia.cargar(arranque!.usuarioId, local: local));
-      unawaited(ColaPredespachoOffline.instancia.cargar(arranque!.usuarioId, local: local));
-      unawaited(ColaEntregasRutaOffline.instancia.cargar(arranque!.usuarioId, local: local));
+      _cargarColasUsuario(arranque!.usuarioId);
       if (fase != Fase.lista) AvisosPush.instancia.iniciar(api);
       fase = Fase.lista;
       await local?.guardar(_claveArranque, jsonEncode(j));
@@ -449,12 +455,15 @@ class AppEstado extends ChangeNotifier {
     await AgendaOffline.instancia.borrarTodo();
     await ConteosOffline.borrarTodo();
     await ColaClientesNuevosOffline.instancia.borrarTodo();
+    await ColaFichaCreditoOffline.instancia.borrarTodo();
     await ColaPedidosOffline.instancia.borrarTodo();
     await ColaVisitasOffline.instancia.borrarTodo();
     await ColaCobrosOffline.instancia.borrarTodo();
     await ColaCheckinDiarioOffline.instancia.borrarTodo();
     await ColaPredespachoOffline.instancia.borrarTodo();
     await ColaEntregasRutaOffline.instancia.borrarTodo();
+    await ColaRevisionGratisOffline.instancia.borrarTodo();
+    unawaited(DescargaSegundoPlano.instancia.programarSincronizacionRed(hayPendientes: false));
     api.token = null;
     arranque = null;
     _faltaArranque = false;

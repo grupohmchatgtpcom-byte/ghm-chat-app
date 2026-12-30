@@ -739,6 +739,21 @@ class AgendaOffline {
 
   void _notificar() => cambios.value++;
 
+  /// Cantidad de mutaciones de agenda en cola ya cargadas en memoria para [uid] (0 ms).
+  int cantidadColaEnMemoria(int uid) => uid <= 0 ? 0 : aListaDeMapas(_mem[uid]?['cola']).length;
+
+  /// Descarta una operación puntual de la cola de agenda desde la Bandeja Central Offline.
+  Future<void> descartarOperacionCola(int uid, int indice, {AlmacenLocal? local}) async {
+    if (uid <= 0 || indice < 0) return;
+    final p = Map<String, dynamic>.from(await leerPaquete(uid));
+    final cola = aListaDeMapas(p['cola']);
+    if (indice >= cola.length) return;
+    cola.removeAt(indice);
+    p['cola'] = cola;
+    await _guardarPaquete(uid, p);
+    await local?.guardar('u_${uid}_hay_cola_agenda', cola.isEmpty ? '' : '1');
+  }
+
   bool get _discoListo => carpetaDePrueba != null || _dirResuelto != null;
 
   Future<Directory?> _baseDir() async {

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart' show ImageSource;
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
 import '../ui/camara.dart';
@@ -40,6 +41,8 @@ class _TrasladosPanelPantallaState extends State<TrasladosPanelPantalla> {
 
   bool _cargando = true;
   String? _error;
+  bool _esOffline = false;
+  String _offlineEn = '';
   List<Map<String, dynamic>> _ubicaciones = const [];
   List<Map<String, dynamic>> _periodos = const [];
   List<Map<String, dynamic>> _vistas = const [];
@@ -61,33 +64,53 @@ class _TrasladosPanelPantallaState extends State<TrasladosPanelPantalla> {
     super.dispose();
   }
 
+  void _aplicarDatosLista(Map<String, dynamic> r) {
+    if (r['ubicaciones'] is List) _ubicaciones = aListaDeMapas(r['ubicaciones']);
+    if (r['periodos'] is List) _periodos = aListaDeMapas(r['periodos']);
+    if (r.containsKey('puede_solicitar')) _puedeSolicitar = aBool(r['puede_solicitar']);
+    _vista = txt(r, 'vista').isEmpty ? _vista : txt(r, 'vista');
+    _vistas = aListaDeMapas(r['vistas']);
+    _conteos = aMapa(r['conteos']);
+    _items = aListaDeMapas(r['items']);
+    _esOffline = esRespuestaOffline(r);
+    _offlineEn = fechaRespuestaOffline(r);
+  }
+
   Future<void> _cargar({bool inicio = false}) async {
+    final path = inicio && _ubicaciones.isEmpty ? '/mi-panel/traslados/inicio' : '/mi-panel/traslados/datos';
+    final q = <String, String>{
+      'vista': _vista,
+      if (_ubicacionId > 0) 'ubicacion_id': '$_ubicacionId',
+      if (_origenId > 0) 'origen_id': '$_origenId',
+      if (_destinoId > 0) 'destino_id': '$_destinoId',
+      'periodo': _periodo,
+      if (_buscarCtrl.text.trim().isNotEmpty) 'q': _buscarCtrl.text.trim(),
+    };
     setState(() {
       _cargando = true;
       _error = null;
     });
+    if (_items.isEmpty) {
+      final cache = await widget.api.leerCache(path, query: q) ??
+          (inicio ? await widget.api.leerCache('/mi-panel/traslados/inicio') : null);
+      if (cache != null && mounted && _items.isEmpty) {
+        setState(() {
+          _aplicarDatosLista(cache);
+          _cargando = false;
+        });
+      }
+    }
     try {
-      final path = inicio && _ubicaciones.isEmpty ? '/mi-panel/traslados/inicio' : '/mi-panel/traslados/datos';
-      final r = exigirExito(await widget.api.get(path, query: {
-        'vista': _vista,
-        if (_ubicacionId > 0) 'ubicacion_id': '$_ubicacionId',
-        if (_origenId > 0) 'origen_id': '$_origenId',
-        if (_destinoId > 0) 'destino_id': '$_destinoId',
-        'periodo': _periodo,
-        if (_buscarCtrl.text.trim().isNotEmpty) 'q': _buscarCtrl.text.trim(),
-      }));
+      final r = exigirExito(await widget.api.get(path, query: q));
       if (!mounted) return;
-      setState(() {
-        if (r['ubicaciones'] is List) _ubicaciones = aListaDeMapas(r['ubicaciones']);
-        if (r['periodos'] is List) _periodos = aListaDeMapas(r['periodos']);
-        if (r.containsKey('puede_solicitar')) _puedeSolicitar = aBool(r['puede_solicitar']);
-        _vista = txt(r, 'vista').isEmpty ? _vista : txt(r, 'vista');
-        _vistas = aListaDeMapas(r['vistas']);
-        _conteos = aMapa(r['conteos']);
-        _items = aListaDeMapas(r['items']);
-      });
+      setState(() => _aplicarDatosLista(r));
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      if (!mounted) return;
+      if (_items.isEmpty) {
+        setState(() => _error = e.sinRed ? '${e.avisoCorto}. Inténtalo de nuevo.' : e.mensaje);
+      } else if (!e.sinRed) {
+        avisoCorto(context, e.mensaje, mal: true);
+      }
     } finally {
       if (mounted) setState(() => _cargando = false);
     }
@@ -227,6 +250,11 @@ class _TrasladosPanelPantallaState extends State<TrasladosPanelPantalla> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(12, 10, 12, 90),
           children: [
+            if (_esOffline)
+              BannerDatosOffline(
+                guardadoEn: _offlineEn,
+                alReintentar: () => _cargar(),
+              ),
             // Buscador + chip rápido de tienda
             Row(
               children: [
@@ -487,19 +515,30 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
     super.dispose();
   }
 
+  void _aplicarDetalle(Map<String, dynamic> r) {
+    for (final l in aListaDeMapas(r['lineas'])) {
+      final lid = aInt(l['id']);
+      _apartado[lid] = aBool(l['apartado']);
+      _verificado[lid] = aBool(l['ok']);
+    }
+    _d = r;
+  }
+
   Future<void> _cargar() async {
     setState(() => _error = null);
-    try {
-      final r = exigirExito(await widget.api.get('/mi-panel/traslados/${widget.id}'));
-      if (!mounted) return;
-      for (final l in aListaDeMapas(r['lineas'])) {
-        final lid = aInt(l['id']);
-        _apartado[lid] = aBool(l['apartado']);
-        _verificado[lid] = aBool(l['ok']);
+    final ruta = '/mi-panel/traslados/${widget.id}';
+    if (_d == null) {
+      final cache = await widget.api.leerCache(ruta);
+      if (cache != null && mounted && _d == null) {
+        setState(() => _aplicarDetalle(cache));
       }
-      setState(() => _d = r);
+    }
+    try {
+      final r = exigirExito(await widget.api.get(ruta));
+      if (!mounted) return;
+      setState(() => _aplicarDetalle(r));
     } on ApiError catch (e) {
-      if (mounted) setState(() => _error = e.mensaje);
+      if (mounted && _d == null) setState(() => _error = e.mensaje);
     }
   }
 
@@ -598,6 +637,11 @@ class _TrasladoDetallePanelPantallaState extends State<TrasladoDetallePanelPanta
           : ListView(
               padding: const EdgeInsets.fromLTRB(14, 14, 14, 40),
               children: [
+                if (esRespuestaOffline(d))
+                  BannerDatosOffline(
+                    guardadoEn: fechaRespuestaOffline(d),
+                    alReintentar: _cargar,
+                  ),
                 RutaDeTraslado(origen: txt(aMapa(d['origen']), 'nombre'), destino: txt(aMapa(d['destino']), 'nombre')),
                 const SizedBox(height: 12),
                 LineaDePasos(

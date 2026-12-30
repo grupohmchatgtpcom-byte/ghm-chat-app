@@ -121,7 +121,7 @@ class CargaCompraEstado extends ChangeNotifier {
   int get maxFotos => aInt(limites['fotos']) > 0 ? aInt(limites['fotos']) : 10;
   int get minDocs => aInt(aMapa(limites['minimos'])['documentos']) > 0 ? aInt(aMapa(limites['minimos'])['documentos']) : 1;
   int get minFotos => aInt(aMapa(limites['minimos'])['fotos']) > 0 ? aInt(aMapa(limites['minimos'])['fotos']) : 1;
-  int get maxBytes => aInt(limites['bytes']) > 0 ? aInt(limites['bytes']) : 5 * 1024 * 1024;
+  int get maxBytes => aInt(limites['bytes']) > 0 ? aInt(limites['bytes']) : 10000000;
   int get maxNombre => aInt(limites['max_nombre']) > 0 ? aInt(limites['max_nombre']) : 150;
   List<String> get extDocumento => _lista(limites['ext_documento']);
   List<String> get extFoto => _lista(limites['ext_foto']);

@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api/api.dart';
 import '../api/archivos.dart';
 import '../config.dart';
+import '../estado/app_estado.dart';
 import '../modelos/mensaje.dart';
+import '../modelos/notificacion.dart' show AbreAviso, devolucionDelEnlace;
+import '../pantallas/devolucion_factura.dart';
+import '../pantallas/proceso_devoluciones.dart';
 import 'apariencia.dart';
 
 /// Baja un adjunto (una vez, con el token) y lo abre con la app del teléfono que lo sepa leer, con una barra mientras
@@ -61,15 +66,38 @@ Future<void> abrirArchivo(BuildContext context, Archivos archivos, Adjunto a) as
 /// ¿Es una página del sistema web? Esas se abren DENTRO de la app ([abrirEnlace]).
 bool esDelSistema(Uri uri) => (uri.scheme == 'https' || uri.scheme == 'http') && uri.host == Uri.parse(servidor).host;
 
-/// Abre un enlace. Una página del sistema se abre DENTRO de la app, en su propio navegador (Chrome Custom Tabs,
+/// Abre un enlace. Si apunta a una devolución del sistema (`/return-requests/...`) y hay sesión activa en la app
+/// (salvo que se pida [forzarNavegador]), abre su pantalla nativa en lugar del navegador.
+/// Una página del sistema sin pantalla nativa se abre DENTRO de la app, en su propio navegador (Chrome Custom Tabs,
 /// 27 oct 2026): abierta fuera, Android se la pasaba al PWA instalado del sistema, que tarda en arrancar. La pestaña
 /// comparte la sesión de Chrome y sabe subir fotos, usar la cámara y bajar archivos, como el navegador. Lo demás (otra
 /// web, llamar, un correo) sale a su app. Dice si no se pudo.
-Future<void> abrirEnlace(BuildContext context, String url) async {
+Future<void> abrirEnlace(BuildContext context, String url, {bool forzarNavegador = false}) async {
   final mensajero = ScaffoldMessenger.of(context);
   var u = url.trim();
   if (u.startsWith('www.')) u = 'https://$u';
   final uri = Uri.tryParse(u);
+  if (!forzarNavegador && uri != null && (!uri.hasAuthority || esDelSistema(uri))) {
+    final dev = devolucionDelEnlace(u);
+    if (dev != null) {
+      Api? api;
+      try {
+        api = Provider.of<AppEstado?>(context, listen: false)?.api;
+      } catch (_) {
+        api = null;
+      }
+      if (api != null) {
+        if (dev.abre == AbreAviso.devolucion && dev.id > 0) {
+          await abrirProcesoDevolucion(context, api, id: dev.id);
+          return;
+        }
+        if (dev.abre == AbreAviso.solicitarDevolucion) {
+          await abrirDevolucionFactura(context, api: api, facturaInicialId: dev.id > 0 ? dev.id : null);
+          return;
+        }
+      }
+    }
+  }
   var ok = false;
   if (uri != null) {
     final dentro = esDelSistema(uri);

@@ -149,21 +149,69 @@ class Pastilla extends StatelessWidget {
 
 /// Franja ámbar de devolución activa en un pedido (`.ped-devolucion-franja` de `chat/index.blade.php`).
 /// En la tarjeta de la burbuja ([enTarjeta] = true) va de lado a lado bajo la barra de estado; en la pantalla de detalle
-/// va como bloque redondeado.
+/// va como bloque redondeado. Si recibe [alTocar], abre directo la ficha nativa de la devolución.
 class FranjaDevolucionPedido extends StatelessWidget {
-  const FranjaDevolucionPedido({super.key, required this.info, this.enTarjeta = true});
+  const FranjaDevolucionPedido({super.key, required this.info, this.enTarjeta = true, this.alTocar});
 
   final ({int id, String estadoLabel}) info;
   final bool enTarjeta;
+  final VoidCallback? alTocar;
 
   @override
   Widget build(BuildContext context) {
     final titulo = '↩️ SE SOLICITÓ DEVOLUCIÓN${info.id > 0 ? ' #${info.id}' : ''}';
+    final contenido = Padding(
+      padding: EdgeInsets.symmetric(horizontal: 13, vertical: enTarjeta ? 7 : 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                Text(
+                  titulo,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.3,
+                    height: 1.25,
+                    color: pal.oscuro(const Color(0xFF92400E)),
+                  ),
+                ),
+                if (info.estadoLabel.isNotEmpty)
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: pal.claro(const Color(0xC7FFFFFF)),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: pal.claro(const Color(0x3892400E))),
+                    ),
+                    child: Text(
+                      info.estadoLabel,
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        color: pal.oscuro(const Color(0xFF78350F)),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          if (alTocar != null) ...[
+            const SizedBox(width: 4),
+            Icon(Icons.chevron_right_rounded, size: 18, color: pal.oscuro(const Color(0xFF92400E))),
+          ],
+        ],
+      ),
+    );
     return Container(
       key: const ValueKey('franja_devolucion_pedido'),
       width: double.infinity,
       margin: enTarjeta ? EdgeInsets.zero : const EdgeInsets.only(top: 10),
-      padding: EdgeInsets.symmetric(horizontal: 13, vertical: enTarjeta ? 7 : 8),
       decoration: BoxDecoration(
         color: pal.claro(const Color(0xFFFEF3C7)),
         borderRadius: enTarjeta ? null : BorderRadius.circular(10),
@@ -171,41 +219,16 @@ class FranjaDevolucionPedido extends StatelessWidget {
             ? Border(bottom: BorderSide(color: pal.claro(const Color(0xFFF59E0B)), width: 1.5))
             : Border.all(color: pal.claro(const Color(0xFFF59E0B)), width: 1.5),
       ),
-      child: Wrap(
-        alignment: WrapAlignment.spaceBetween,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        spacing: 6,
-        runSpacing: 4,
-        children: [
-          Text(
-            titulo,
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w900,
-              letterSpacing: 0.3,
-              height: 1.25,
-              color: pal.oscuro(const Color(0xFF92400E)),
-            ),
-          ),
-          if (info.estadoLabel.isNotEmpty)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: pal.claro(const Color(0xC7FFFFFF)),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: pal.claro(const Color(0x3892400E))),
-              ),
-              child: Text(
-                info.estadoLabel,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  fontWeight: FontWeight.w800,
-                  color: pal.oscuro(const Color(0xFF78350F)),
-                ),
+      child: alTocar == null
+          ? contenido
+          : Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: alTocar,
+                borderRadius: enTarjeta ? null : BorderRadius.circular(9),
+                child: contenido,
               ),
             ),
-        ],
-      ),
     );
   }
 }

@@ -256,7 +256,7 @@ class CompraTelefonoEstado extends ChangeNotifier {
 
   Map<String, dynamic> get limites => aMapa(b?['limites']);
   int get maxArchivos => aInt(limites['max']) > 0 ? aInt(limites['max']) : 4;
-  int get maxBytes => aInt(limites['bytes']) > 0 ? aInt(limites['bytes']) : 5000000;
+  int get maxBytes => aInt(limites['bytes']) > 0 ? aInt(limites['bytes']) : 10000000;
   int get maxNombre => aInt(limites['max_nombre']) > 0 ? aInt(limites['max_nombre']) : 150;
   List<String> _lista(dynamic v) => v is List ? v.map((x) => aTexto(x).toLowerCase()).where((x) => x.isNotEmpty).toList() : const [];
   List<String> get extDocumento => _lista(limites['ext_documento']);

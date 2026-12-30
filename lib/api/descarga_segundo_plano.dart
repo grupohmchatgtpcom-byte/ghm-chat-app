@@ -23,9 +23,17 @@ class DescargaSegundoPlano {
   @visibleForTesting
   int ultimoPorcentajePrueba = -1;
 
+  @visibleForTesting
+  bool? ultimoJobRedProgramadoEnPrueba;
+
   bool _escuchando = false;
+  bool? _ultimoJobRedEnviado;
   VoidCallback? alDetener;
   VoidCallback? alDispararHorario;
+
+  /// Callback invocado cuando `SincronizarColasJobService` detecta reconexión con el motor principal aún vivo en RAM.
+  /// Devuelve `true` si quedan elementos pendientes sin error (para que `JobScheduler` reintente si volvió a caer la red).
+  Future<bool> Function()? alSincronizarColas;
 
   void _asegurarEscucha() {
     if (_escuchando || modoPrueba) return;
@@ -35,8 +43,36 @@ class DescargaSegundoPlano {
         alDetener?.call();
       } else if (call.method == 'horario') {
         alDispararHorario?.call();
+      } else if (call.method == 'sincronizarColas') {
+        final fn = alSincronizarColas;
+        if (fn == null) return false;
+        try {
+          return await fn();
+        } catch (_) {
+          return true;
+        }
       }
+      return null;
     });
+  }
+
+  /// Programa o cancela en Android `JobScheduler` (`NETWORK_TYPE_ANY`) el trabajo ligero que vacía las colas offline
+  /// apenas regrese cualquier conexión a internet, incluso con la pantalla bloqueada.
+  Future<void> programarSincronizacionRed({required bool hayPendientes, bool forzar = false}) async {
+    if (!forzar && _ultimoJobRedEnviado == hayPendientes) return;
+    _ultimoJobRedEnviado = hayPendientes;
+    if (modoPrueba) {
+      ultimoJobRedProgramadoEnPrueba = hayPendientes;
+      return;
+    }
+    _asegurarEscucha();
+    try {
+      await _canal.invokeMethod<void>('programarSyncColas', {'activo': hayPendientes});
+    } on MissingPluginException {
+      // Fuera de Android (pruebas de escritorio).
+    } on PlatformException {
+      // Ignorado.
+    } catch (_) {}
   }
 
   Future<void> programarHorario({required bool activo, int desfaseMin = 0}) async {
@@ -127,8 +163,11 @@ class DescargaSegundoPlano {
     activaEnPrueba = false;
     ultimoDetallePrueba = '';
     ultimoPorcentajePrueba = -1;
+    ultimoJobRedProgramadoEnPrueba = null;
+    _ultimoJobRedEnviado = null;
     _ultimoPctEnviado = -1;
     alDetener = null;
     alDispararHorario = null;
+    alSincronizarColas = null;
   }
 }

@@ -13,6 +13,7 @@ import '../api/api.dart';
 import '../api/cache_offline.dart';
 import '../api/catalogo_offline.dart';
 import '../api/clientes_nuevos_offline.dart';
+import '../api/ficha_credito_offline.dart';
 import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
 import '../api/visitas_offline.dart';
@@ -1904,34 +1905,83 @@ class _FichaClientePantallaState extends State<FichaClientePantalla> {
     _cargar();
   }
 
+  int _uidActual() {
+    try {
+      final u = context.read<AppEstado?>()?.arranque?.usuarioId ?? 0;
+      if (u > 0) return u;
+    } catch (_) {}
+    return widget.api.cacheOffline?.usuarioActual ?? 0;
+  }
+
+  AlmacenLocal? _localActual() {
+    try {
+      final l = context.read<AppEstado?>()?.local;
+      if (l != null) return l;
+    } catch (_) {}
+    return widget.api.cacheOffline?.almacen;
+  }
+
+  Future<Map<String, dynamic>> _sobreponerFichaCreditoCola(Map<String, dynamic> datos) async {
+    final uid = _uidActual();
+    final loc = _localActual();
+    if (uid <= 0) return datos;
+    if (!ColaFichaCreditoOffline.instancia.tieneAlmacenListo && loc == null) {
+      return datos;
+    }
+    final pend = await ColaFichaCreditoOffline.instancia.buscarPorCliente(
+      uid,
+      widget.cliente,
+      local: loc,
+    );
+    return pend == null ? datos : ColaFichaCreditoOffline.aplicarSobreDatosFicha(datos, pend);
+  }
+
+  static bool _tieneClienteValido(Map<String, dynamic>? m) =>
+      m != null && m['cliente'] is Map && (m['cliente'] as Map).isNotEmpty;
+
   Future<void> _cargar() async {
     setState(() => _error = null);
+    if (widget.cliente < 0) {
+      final sintetica = await VisitasOffline.instancia.sintetizarFichaCliente(
+        _uidActual(),
+        widget.cliente,
+        respaldo: widget.clienteRespaldo,
+      );
+      if (!mounted) return;
+      if (sintetica != null) {
+        final conCola = await _sobreponerFichaCreditoCola(sintetica);
+        if (mounted) setState(() => _f = conCola);
+        return;
+      }
+    }
     final ruta = '/rutas/chat/ficha/${widget.cliente}';
     if (_f == null) {
       final cache = await widget.api.leerCache(ruta);
-      if (cache != null && mounted && _f == null) {
-        setState(() => _f = cache);
+      if (_tieneClienteValido(cache) && mounted && _f == null) {
+        final conCola = await _sobreponerFichaCreditoCola(cache!);
+        if (mounted && _f == null) setState(() => _f = conCola);
       }
     }
     try {
       final r = exigirExito(await widget.api.get(ruta));
-      if (mounted) setState(() => _f = r);
+      if (!_tieneClienteValido(r)) {
+        throw ApiError(0, 'Sin datos del cliente.', 'red');
+      }
+      final conCola = await _sobreponerFichaCreditoCola(r);
+      if (mounted) setState(() => _f = conCola);
     } on ApiError catch (e) {
       if (!mounted) return;
       if (e.sinRed) {
         if (_f != null) return;
-        int uid = 0;
-        try {
-          uid = context.read<AppEstado?>()?.arranque?.usuarioId ?? 0;
-        } catch (_) {}
         final sintetica = await VisitasOffline.instancia.sintetizarFichaCliente(
-          uid,
+          _uidActual(),
           widget.cliente,
           respaldo: widget.clienteRespaldo,
         );
         if (!mounted) return;
         if (sintetica != null) {
-          setState(() => _f = sintetica);
+          final conCola = await _sobreponerFichaCreditoCola(sintetica);
+          if (mounted) setState(() => _f = conCola);
           return;
         }
       }

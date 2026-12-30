@@ -319,4 +319,279 @@ void main() {
     expect(find.text('Limpieza en tienda'), findsOneWidget);
     expect(find.text('Marcar avance'), findsOneWidget);
   });
+
+  testWidgets('PlanificacionDiariaPantalla prioriza plantillas por sede, pega multilínea, reordena y guarda plantilla', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+
+    Map<String, dynamic>? payloadPlantilla;
+    final plantillasSrv = <Map<String, dynamic>>[
+      {
+        'id': 1,
+        'nombre': 'Formato tienda',
+        'descripcion': 'General',
+        'location_id': null,
+        'ubicacion_nombre': null,
+        'tareas': ['Abrir caja', 'Revisar vitrina'],
+        'total_tareas': 2,
+        'es_compartida': true,
+        'es_base': true,
+        'es_propia': false,
+        'puede_editar': true,
+        'orden': 1,
+      },
+      {
+        'id': 2,
+        'nombre': 'Cierre GTO',
+        'descripcion': 'Exclusiva GTO',
+        'location_id': 5,
+        'ubicacion_nombre': 'GHM OIL GTO',
+        'tareas': ['Cuadrar aceite GTO', 'Verificar despacho GTO', 'Cerrar portón'],
+        'total_tareas': 3,
+        'es_compartida': true,
+        'es_base': false,
+        'es_propia': false,
+        'puede_editar': true,
+        'orden': 2,
+      },
+      {
+        'id': 3,
+        'nombre': 'Solo Maturín',
+        'descripcion': 'Otra sede',
+        'location_id': 9,
+        'ubicacion_nombre': 'MATURIN',
+        'tareas': ['Tarea Maturín'],
+        'total_tareas': 1,
+        'es_compartida': true,
+        'es_base': false,
+        'es_propia': false,
+        'puede_editar': true,
+        'orden': 3,
+      },
+    ];
+
+    final api = Api(
+      cliente: MockClient((req) async {
+        final p = req.url.path;
+        if (p.endsWith('/planificacion-diaria/inicio')) {
+          return respuestaJson({
+            'ok': true,
+            'hoy': '2026-12-30',
+            'hoy_etiqueta': 'Mié 30 dic',
+            'conv_id': 99,
+            'usuario_id': 7,
+            'puede_ver_panel': true,
+            'puede_gestionar': true,
+            'colaborador_vinculado': {
+              'id': 10,
+              'nombre_completo': 'Ana Gómez',
+              'iniciales': 'AG',
+              'cargo': 'Supervisora',
+              'location_id': 5,
+              'ubicacion_nombre': 'GHM OIL GTO',
+            },
+            'plan_hoy': null,
+            'pendientes_anteriores': const [],
+            'tareas_sugeridas': ['Abrir caja'],
+            'plantillas': plantillasSrv,
+            'ubicaciones': [
+              {'id': 5, 'nombre': 'GHM OIL GTO'},
+            ],
+            'todas_ubicaciones': [
+              {'id': 5, 'nombre': 'GHM OIL GTO'},
+              {'id': 9, 'nombre': 'MATURIN'},
+            ],
+            'colaboradores': [
+              {'id': 10, 'nombre_corto': 'Ana', 'nombre_completo': 'Ana Gómez', 'iniciales': 'AG', 'location_id': 5, 'ubicacion_nombre': 'GHM OIL GTO'},
+            ],
+          });
+        }
+        if (p.endsWith('/planificacion-diaria/plantillas') && req.method == 'POST') {
+          payloadPlantilla = jsonDecode(req.body) as Map<String, dynamic>;
+          final nueva = {
+            'id': 88,
+            'nombre': payloadPlantilla!['nombre'],
+            'descripcion': payloadPlantilla!['descripcion'] ?? '',
+            'location_id': payloadPlantilla!['location_id'],
+            'ubicacion_nombre': null,
+            'tareas': payloadPlantilla!['tareas'],
+            'total_tareas': (payloadPlantilla!['tareas'] as List).length,
+            'es_compartida': payloadPlantilla!['es_compartida'] == true,
+            'es_base': false,
+            'es_propia': true,
+            'puede_editar': true,
+            'orden': 10,
+          };
+          final todas = [...plantillasSrv, nueva];
+          return respuestaJson({
+            'ok': true,
+            'msg': 'Plantilla creada.',
+            'plantilla': nueva,
+            'plantillas': todas,
+            'plantillas_dashboard': todas,
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: PlanificacionDiariaPantalla(api: api, conv: 99)));
+    await tester.pumpAndSettle();
+
+    // Muestra Cierre GTO (sede 5) y Formato tienda (general), pero NO Solo Maturín (sede 9) en la barra rápida.
+    expect(find.text('+ Cierre GTO'), findsOneWidget);
+    expect(find.text('+ Formato tienda'), findsOneWidget);
+    expect(find.text('+ Solo Maturín'), findsNothing);
+    expect(find.text('Sugerencias · Cierre GTO'), findsOneWidget);
+
+    // Cargar actividades de Formato tienda -> añade 2 actividades y habilita "+ Guardar lista como plantilla"
+    await tester.ensureVisible(find.text('+ Formato tienda'));
+    await tester.tap(find.text('+ Formato tienda'));
+    await tester.pumpAndSettle();
+    expect(find.text('Abrir caja'), findsOneWidget);
+    expect(find.text('Revisar vitrina'), findsOneWidget);
+    expect(find.byKey(const Key('pdi_btn_guardar_como_plantilla')), findsOneWidget);
+
+    // Abrir hoja de Plantillas y crear una nueva pegando varias líneas y reordenando
+    await tester.ensureVisible(find.byKey(const Key('pdi_btn_abrir_plantillas')));
+    await tester.tap(find.byKey(const Key('pdi_btn_abrir_plantillas')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Guardar lista actual como plantilla'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pdi_sheet_nueva_plantilla')));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byKey(const Key('pdi_tpl_inp_nombre')), 'Rutina Express');
+    await tester.enterText(find.byKey(const Key('pdi_tpl_inp_actividad')), '- Contar baterías\n- Revisar aceites');
+    await tester.tap(find.byKey(const Key('pdi_tpl_btn_anadir_act')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Contar baterías'), findsOneWidget);
+    expect(find.text('Revisar aceites'), findsOneWidget);
+
+    // Subir la segunda actividad al primer lugar
+    await tester.tap(find.byKey(const Key('pdi_tpl_up_1')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('pdi_tpl_editor_guardar')));
+    await tester.pumpAndSettle();
+
+    expect(payloadPlantilla, isNotNull);
+    expect(payloadPlantilla!['nombre'], 'Rutina Express');
+    expect(payloadPlantilla!['tareas'], ['Revisar aceites', 'Contar baterías']);
+  });
+
+  testWidgets('PlanificacionDiariaPanelPantalla muestra pestaña Plantillas · N, filtra y elimina en 2 toques', (tester) async {
+    tester.view.physicalSize = const Size(1170, 2532);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+
+    var eliminada = false;
+    final api = Api(
+      cliente: MockClient((req) async {
+        final p = req.url.path;
+        if (p.endsWith('/mi-panel/planificacion-diaria/datos')) {
+          return respuestaJson({
+            ..._datosDashboard(),
+            'plantillas': [
+              {
+                'id': 1,
+                'nombre': 'Formato tienda',
+                'descripcion': 'Operación diaria',
+                'location_id': null,
+                'ubicacion_nombre': null,
+                'tareas': ['Abrir caja', 'Barrer pasillo'],
+                'total_tareas': 2,
+                'es_compartida': true,
+                'es_base': true,
+                'puede_editar': true,
+              },
+              if (!eliminada)
+                {
+                  'id': 7,
+                  'nombre': 'Inventario semanal GTO',
+                  'descripcion': 'Conteo rápido',
+                  'location_id': 5,
+                  'ubicacion_nombre': 'GHM OIL GTO',
+                  'tareas': ['Contar filtros'],
+                  'total_tareas': 1,
+                  'es_compartida': true,
+                  'es_base': false,
+                  'puede_editar': true,
+                },
+            ],
+          });
+        }
+        if (p.endsWith('/planificacion-diaria/plantillas/7/eliminar')) {
+          eliminada = true;
+          return respuestaJson({
+            'ok': true,
+            'msg': 'Plantilla eliminada.',
+            'plantillas': [
+              {
+                'id': 1,
+                'nombre': 'Formato tienda',
+                'descripcion': 'Operación diaria',
+                'location_id': null,
+                'ubicacion_nombre': null,
+                'tareas': ['Abrir caja', 'Barrer pasillo'],
+                'total_tareas': 2,
+                'es_compartida': true,
+                'es_base': true,
+                'puede_editar': true,
+              },
+            ],
+            'plantillas_dashboard': [
+              {
+                'id': 1,
+                'nombre': 'Formato tienda',
+                'descripcion': 'Operación diaria',
+                'location_id': null,
+                'ubicacion_nombre': null,
+                'tareas': ['Abrir caja', 'Barrer pasillo'],
+                'total_tareas': 2,
+                'es_compartida': true,
+                'es_base': true,
+                'puede_editar': true,
+              },
+            ],
+          });
+        }
+        return respuestaJson({'ok': true});
+      }),
+    );
+
+    await tester.pumpWidget(MaterialApp(home: PlanificacionDiariaPanelPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Plantillas · 2'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pdi_tab_plantillas')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Plantillas reutilizables'), findsOneWidget);
+    expect(find.text('Formato tienda'), findsOneWidget);
+    expect(find.text('Inventario semanal GTO'), findsOneWidget);
+
+    // Eliminar en 2 toques
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('pdi_panel_del_7')),
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pdi_panel_del_7')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Eliminar esta plantilla?'), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('pdi_panel_confirm_del_7')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pdi_panel_confirm_del_7')));
+    await tester.pumpAndSettle();
+
+    expect(eliminada, isTrue);
+    expect(find.text('Inventario semanal GTO'), findsNothing);
+    expect(find.text('Plantillas · 1'), findsOneWidget);
+  });
 }

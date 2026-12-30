@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 import '../modelos/util.dart';
 import 'almacen_local.dart';
 import 'api.dart';
+import 'ficha_credito_offline.dart';
 import 'pos_offline.dart';
 import 'visitas_offline.dart';
 
@@ -311,6 +312,13 @@ class ColaClientesNuevosOffline {
             local: local,
           );
           await ColaVisitasOffline.instancia.reemplazarClienteTemporal(
+            uid,
+            item.idTemporal,
+            idReal,
+            nombreReal: nomReal,
+            local: local,
+          );
+          await ColaFichaCreditoOffline.instancia.reemplazarClienteTemporal(
             uid,
             item.idTemporal,
             idReal,

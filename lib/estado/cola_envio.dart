@@ -86,6 +86,17 @@ class ColaEnvio {
 
   String get _clave => 'u${miId}_cola';
 
+  /// Notificador global para que la insignia central de `GestorColasOffline` reaccione en 0 ms a mensajes en cola.
+  static final ValueNotifier<int> cambios = ValueNotifier<int>(0);
+  static final Map<int, int> _conteoPorUsuario = {};
+
+  static int cantidadEnMemoria(int uid) => uid <= 0 ? 0 : (_conteoPorUsuario[uid] ?? 0);
+
+  void _notificarConteo() {
+    if (miId > 0) _conteoPorUsuario[miId] = pendientes.length;
+    cambios.value++;
+  }
+
   /// Dónde van las copias de los archivos (en las pruebas, una temporal).
   @visibleForTesting
   static Directory? carpetaDePrueba;
@@ -98,13 +109,19 @@ class ColaEnvio {
   }
 
   @visibleForTesting
-  static void olvidarCarpeta() => _dir = null;
+  static void olvidarCarpeta() {
+    _dir = null;
+    _conteoPorUsuario.clear();
+  }
 
   Future<void> cargar() async {
     if (_cargada) return;
     _cargada = true;
     final crudo = await local?.leer(_clave);
-    if (crudo == null) return;
+    if (crudo == null) {
+      if (miId > 0) _conteoPorUsuario[miId] = 0;
+      return;
+    }
     try {
       final d = jsonDecode(crudo);
       if (d is List) {
@@ -116,6 +133,7 @@ class ColaEnvio {
               .where((p) => p.conv > 0 && (p.contenido.isNotEmpty || p.archivo != null)));
       }
     } catch (_) {}
+    _notificarConteo();
     unawaited(_limpiar());
   }
 
@@ -127,6 +145,7 @@ class ColaEnvio {
     if (contiene(p.clienteUuid)) return;
     pendientes.add(p);
     await _guardar();
+    _notificarConteo();
   }
 
   /// Varios de una vez, guardando la cola una sola vez (200 fotos que se quedaron por subir al cerrar el chat).
@@ -137,12 +156,16 @@ class ColaEnvio {
       pendientes.add(p);
       alguno = true;
     }
-    if (alguno) await _guardar();
+    if (alguno) {
+      await _guardar();
+      _notificarConteo();
+    }
   }
 
   Future<void> quitar(String clienteUuid) async {
     pendientes.removeWhere((p) => p.clienteUuid == clienteUuid);
     await _guardar();
+    _notificarConteo();
   }
 
   /// Copia el archivo [ruta] a la carpeta de la cola y devuelve la ruta de la copia. Lanza si ya no está.

@@ -158,6 +158,111 @@ void main() {
       expect(enviados.single.bodyFields['motivo'], 'Se cargó dos veces');
       expect(find.text('Solicitud enviada. Quien puede eliminar pedidos la revisará.'), findsOneWidget);
     });
+
+    testWidgets('«Solicitar devolución» y la franja de devolución del pedido abren las pantallas nativas', (tester) async {
+      final pedidas = <http.Request>[];
+      final api = Api(cliente: MockClient((r) async {
+        pedidas.add(r);
+        if (r.url.path.endsWith('/devolucion-factura/factura/901')) {
+          return respuestaJson({
+            'ok': true,
+            'factura': {
+              'id': 901,
+              'folio': '136107',
+              'fecha': '30/12/2026 09:00 AM',
+              'tienda': 'GHM OIL GTO',
+              'cliente': 'GABRIEL ALEJANDRO RUIZ ROJAS',
+              'total': 61.75,
+              'pagada': 61.75,
+              'es_credito': false,
+              'cliente_generico': false,
+              'vencida': false,
+              'puede_solicitar': true,
+            },
+            'lineas': [
+              {'sell_line_id': 10, 'producto': 'VOLTEX 20W50 4T', 'cantidad': 1, 'devuelto': 0, 'reservado': 0, 'disponible': 1, 'precio': 61.75},
+            ],
+            'permisos': {'puede_solicitar': true, 'puede_reembolso': false},
+            'tasa_dia': 50.0,
+          });
+        }
+        if (r.url.path.endsWith('/mi-panel/proceso/devoluciones/113')) {
+          return respuestaJson({
+            'success': true,
+            'id': 113,
+            'folio': 'Devolución #113',
+            'factura': '136107',
+            'cliente': 'GABRIEL ALEJANDRO RUIZ ROJAS',
+            'tipo': 'contado',
+            'tipo_label': 'Contado',
+            'monto': 61.75,
+            'tienda': 'GHM OIL GTO',
+            'solicitante': 'DAVID CONTRERAS',
+            'hace': 'Hoy',
+            'estado': 'pendiente',
+            'estado_label': 'Pendiente',
+            'motivo': 'Cambio de producto',
+            'acciones': ['verificar', 'rechazar'],
+            'lineas': [],
+            'factura_info': {'numero': '136107', 'fecha': '30/12/2026', 'total': 61.75},
+            'historial': [],
+            'admite_fotos': true,
+            'pide_rostro': false,
+            'url': 'https://sistema.grupohmvenezuela.com/return-requests/113',
+          });
+        }
+        return respuestaJson({
+          'ok': true,
+          'mensaje_id': 5,
+          'conversacion_id': 30,
+          'pedido': {
+            'tipo': 'pedido',
+            'pedido_id': 77,
+            'folio': 'PED-0077',
+            'cliente': 'GABRIEL ALEJANDRO RUIZ ROJAS',
+            'total': 61.75,
+            'estado': 'completed',
+            'estado_label': 'Entregado',
+            'paso': 8,
+            'denegado': false,
+            'vendedor': 'DAVID CONTRERAS',
+            'fecha': '30/12/2026 09:30',
+            'devolucion_solicitada': true,
+            'devolucion': {'id': 113, 'estado_label': 'Pendiente'},
+            'lineas': [],
+            'historial': [],
+          },
+          'acciones': [
+            {
+              'clave': 'solicitar_devolucion',
+              'label': 'Solicitar devolución',
+              'icono': '↩️',
+              'color': '#c2410c',
+              'tipo': 'pantalla',
+              'url': 'https://sistema.grupohmvenezuela.com/return-requests/create?transaction_id=901',
+              'titulo': 'Devolución de la factura 136107',
+            },
+          ],
+          'puede_ver': true,
+        });
+      }));
+
+      await tester.pumpWidget(MaterialApp(home: FichaPedidoPantalla(api: api, mensajeId: 5)));
+      await tester.pumpAndSettle();
+
+      // 1. Tocar la franja ámbar abre ProcesoDevolucionPantalla nativo.
+      await tocar(tester, find.byKey(const ValueKey('franja_devolucion_pedido')));
+      expect(find.text('Verificar la mercancía · #113'), findsOneWidget);
+      expect(pedidas.any((r) => r.url.path.endsWith('/mi-panel/proceso/devoluciones/113')), isTrue);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // 2. Tocar «Solicitar devolución» abre DetalleFacturaDevolucionPantalla nativo en vez de «se hace en el sistema web».
+      await tocar(tester, find.text('↩️ Solicitar devolución'));
+      expect(find.textContaining('se hace en el sistema web'), findsNothing);
+      expect(pedidas.any((r) => r.url.path.endsWith('/devolucion-factura/factura/901')), isTrue);
+    });
   });
 
   group('Poner en ruta un POP', () {

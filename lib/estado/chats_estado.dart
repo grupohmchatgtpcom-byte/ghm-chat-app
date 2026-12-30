@@ -13,6 +13,7 @@ import '../api/clientes_nuevos_offline.dart';
 import '../api/cobros_offline.dart';
 import '../api/conteos_offline.dart';
 import '../api/fotos.dart';
+import '../api/gestor_colas_offline.dart';
 import '../api/hora_servidor.dart';
 import '../api/pos_offline.dart';
 import '../api/predespacho_offline.dart';
@@ -62,6 +63,9 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
       RedTelefono.instancia.conectadoActual.addListener(_alCambiarConexionRed);
     }
     final canal = aTexto(tiempoReal?['canal']);
+    if (miId > 0) {
+      GestorColasOffline.instancia.registrarUsuarioActivo(miId);
+    }
     // Los nombres de los timbres nuevos (9 nov 2026) los dice el arranque.
     if (aTexto(tiempoReal?['leido']).isNotEmpty) _evLeido = aTexto(tiempoReal?['leido']);
     if (aTexto(tiempoReal?['coment']).isNotEmpty) _evComent = aTexto(tiempoReal?['coment']);
@@ -883,116 +887,37 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Manda lo que espera en la cola y avisa al chat abierto de cada uno.
+  /// Vacía únicamente la cola de mensajes/adjuntos del chat abierto y confirma o rechaza sus burbujas en vivo.
+  Future<int> vaciarSoloMensajesChat() async {
+    if (cola.pendientes.isEmpty) return 0;
+    var enviados = 0;
+    await cola.vaciar(
+      alEnviar: (p, real) {
+        enviados++;
+        final a = abierta;
+        if (a != null && a.id == p.conv) a.confirmarPendiente(p.clienteUuid, real);
+      },
+      alRechazar: (p, error) {
+        final a = abierta;
+        if (a != null && a.id == p.conv) a.rechazarPendiente(p.clienteUuid, error);
+      },
+    );
+    return enviados;
+  }
+
+  /// Manda todo lo que espera en cualquiera de las colas del teléfono bajo el mutex global de `GestorColasOffline`.
   Future<void> vaciarCola() async {
-    final hayCatalogo = local != null && CatalogoOffline.instancia.puedeHaberPublicacionesPendientes;
-    final hayClientesNuevos = local != null &&
-        miId > 0 &&
-        (ColaClientesNuevosOffline.instancia.puedeHaberPendientes ||
-            await local!.leer(ColaClientesNuevosOffline.claveBandera(miId)) == '1');
-    final hayPedidos = local != null &&
-        miId > 0 &&
-        (ColaPedidosOffline.instancia.puedeHaberPendientes ||
-            await local!.leer(ColaPedidosOffline.claveBandera(miId)) == '1');
-    final hayVisitas = local != null &&
-        miId > 0 &&
-        (ColaVisitasOffline.instancia.puedeHaberPendientes ||
-            await local!.leer(ColaVisitasOffline.claveBandera(miId)) == '1');
-    final hayCobros = local != null &&
-        miId > 0 &&
-        (ColaCobrosOffline.instancia.puedeHaberPendientes ||
-            await local!.leer(ColaCobrosOffline.claveBandera(miId)) == '1');
-    final hayCheckinDiario = local != null &&
-        miId > 0 &&
-        (ColaCheckinDiarioOffline.instancia.puedeHaberPendientes ||
-            await local!.leer(ColaCheckinDiarioOffline.claveBandera(miId)) == '1');
-    final hayPredespacho = local != null &&
-        miId > 0 &&
-        (ColaPredespachoOffline.instancia.puedeHaberPendientes ||
-            await local!.leer(ColaPredespachoOffline.claveBandera(miId)) == '1');
-    final hayEntregasRuta = local != null &&
-        miId > 0 &&
-        (ColaEntregasRutaOffline.instancia.puedeHaberPendientes ||
-            await local!.leer(ColaEntregasRutaOffline.claveBandera(miId)) == '1');
-    final hayConteos = local != null &&
-        miId > 0 &&
-        (ColaConteosOffline.instancia.puedeHaberPendientes ||
-            ((await local!.leer('u${miId}_conteos_offline_cola'))?.isNotEmpty ?? false));
-    final hayAgenda = local != null &&
-        miId > 0 &&
-        await local!.leer('u_${miId}_hay_cola_agenda') == '1';
-    if (cola.pendientes.isEmpty &&
-        !hayCatalogo &&
-        !hayClientesNuevos &&
-        !hayPedidos &&
-        !hayVisitas &&
-        !hayCobros &&
-        !hayCheckinDiario &&
-        !hayPredespacho &&
-        !hayEntregasRuta &&
-        !hayConteos &&
-        !hayAgenda) {
+    if (miId <= 0) {
+      if ((await vaciarSoloMensajesChat()) > 0) sondear();
       return;
     }
-    var alguno = false;
-    if (cola.pendientes.isNotEmpty) {
-      await cola.vaciar(
-        alEnviar: (p, real) {
-          alguno = true;
-          final a = abierta;
-          if (a != null && a.id == p.conv) a.confirmarPendiente(p.clienteUuid, real);
-        },
-        alRechazar: (p, error) {
-          final a = abierta;
-          if (a != null && a.id == p.conv) a.rechazarPendiente(p.clienteUuid, error);
-        },
-      );
-    }
-    if (hayCatalogo) {
-      final publicados = await CatalogoOffline.instancia.vaciarPublicaciones(api, local, miId);
-      if (publicados > 0) alguno = true;
-    }
-    // 1º Clientes nuevos creados offline: asignan su `id` real en servidor y lo propagan a Pedidos y Visitas en cola.
-    if (hayClientesNuevos) {
-      final clientesSubidos = await ColaClientesNuevosOffline.instancia.sincronizar(api, miId, local: local);
-      if (clientesSubidos > 0) alguno = true;
-    }
-    // 2º Pedidos/cotizaciones offline: así, si pertenecen a una visita del mismo cliente que también quedó en cola,
-    // al evaluarla justo después el servidor los sella y asocia automáticamente (`PedidoDeVisita::sellar`).
-    if (hayPedidos) {
-      final enviados = await ColaPedidosOffline.instancia.sincronizar(api, miId, local: local);
-      if (enviados > 0) alguno = true;
-    }
-    // 3º Visitas comerciales y resto de colas operativas.
-    if (hayVisitas) {
-      final subidas = await ColaVisitasOffline.instancia.sincronizar(api, miId, local: local);
-      if (subidas > 0) alguno = true;
-    }
-    if (hayCobros) {
-      final cobrosSubidos = await ColaCobrosOffline.instancia.sincronizar(api, miId, local: local);
-      if (cobrosSubidos > 0) alguno = true;
-    }
-    if (hayCheckinDiario) {
-      final cdSubidos = await ColaCheckinDiarioOffline.instancia.sincronizar(api, miId, local: local);
-      if (cdSubidos > 0) alguno = true;
-    }
-    if (hayPredespacho) {
-      final preSubidos = await ColaPredespachoOffline.instancia.sincronizar(api, miId, local: local);
-      if (preSubidos > 0) alguno = true;
-    }
-    if (hayEntregasRuta) {
-      final rutSubidos = await ColaEntregasRutaOffline.instancia.sincronizar(api, miId, local: local);
-      if (rutSubidos > 0) alguno = true;
-    }
-    if (hayConteos) {
-      final conteosSubidos = await ColaConteosOffline.instancia.sincronizar(api, miId, local: local);
-      if (conteosSubidos > 0) alguno = true;
-    }
-    if (hayAgenda) {
-      final agendaSubidas = await AgendaOffline.instancia.sincronizarColaPendiente(api, miId, local: local);
-      if (agendaSubidas > 0) alguno = true;
-    }
-    if (alguno) sondear();
+    final subidos = await GestorColasOffline.instancia.sincronizarTodo(
+      api,
+      miId,
+      local: local,
+      chats: this,
+    );
+    if (subidos > 0) sondear();
   }
 
   Future<dynamic> _leerGuardado(String que) async {

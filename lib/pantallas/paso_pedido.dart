@@ -9,6 +9,7 @@ import '../api/api.dart';
 import '../api/cache_offline.dart';
 import '../api/predespacho_offline.dart';
 import '../modelos/fichas.dart';
+import '../modelos/notificacion.dart' show AbreAviso, devolucionDelEnlace;
 import '../modelos/util.dart';
 import '../ui/abrir_archivo.dart';
 import '../ui/apariencia.dart';
@@ -16,7 +17,9 @@ import '../ui/ficha_comun.dart';
 import '../ui/firma.dart';
 import '../ui/reportar_problema_predespacho.dart';
 import '../ui/zona_fotos.dart';
+import 'devolucion_factura.dart';
 import 'ficha_pedido.dart';
+import 'proceso_devoluciones.dart';
 import 'proceso_traslado.dart' show Recuadro;
 import 'visor_imagenes.dart';
 
@@ -1016,7 +1019,7 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
                 ),
               if (devolucionUrl.isNotEmpty)
                 OutlinedButton(
-                  onPressed: () => abrirEnlace(context, urlDelSitio(devolucionUrl)),
+                  onPressed: () => _abrirDevolucionDeFactura(devolucionUrl),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: pal.oscuro(const Color(0xFFC2410C)),
                     side: BorderSide(color: pal.claro(const Color(0xFFFED7AA))),
@@ -1030,6 +1033,23 @@ class _PasoPedidoPantallaState extends State<PasoPedidoPantalla> {
       PasoBloque(child: _campoNotas('¿Qué se corrigió? (lo verá almacén)', _notas)),
       _historial(d),
     ];
+  }
+
+  Future<void> _abrirDevolucionDeFactura(String devolucionUrl) async {
+    final dev = devolucionDelEnlace(devolucionUrl);
+    if (dev != null && dev.abre == AbreAviso.devolucion && dev.id > 0) {
+      final hecho = await abrirProcesoDevolucion(context, widget.api, id: dev.id);
+      if (hecho == true && mounted) await _cargar();
+      return;
+    }
+    final msg = await abrirDevolucionFactura(
+      context,
+      api: widget.api,
+      facturaInicialId: (dev != null && dev.id > 0) ? dev.id : null,
+    );
+    if (!mounted || msg == null) return;
+    if (msg.isNotEmpty) avisoCorto(context, msg);
+    await _cargar();
   }
 
   /// La última devolución de logística, si el pedido volvió al almacén por ella.

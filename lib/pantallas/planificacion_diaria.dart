@@ -9,6 +9,7 @@ import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/flujo_caja_ui.dart';
 import 'planificacion_diaria_panel.dart';
+import 'planificacion_diaria_plantillas.dart';
 import 'ubicaciones_panel_hojas.dart' show UbicAvatarUsuario, ubicNormalizar;
 
 const _pdiTeal = Color(0xFF0F766E);
@@ -92,10 +93,14 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
   int _convId = 0;
   int _usuarioId = 0;
   bool _puedeVerPanel = false;
+  bool _puedeGestionar = false;
 
   List<Map<String, dynamic>> _ubicaciones = const [];
+  List<Map<String, dynamic>> _todasUbicaciones = const [];
   List<Map<String, dynamic>> _colaboradores = const [];
   List<String> _tareasSugeridas = const [];
+  List<Map<String, dynamic>> _plantillas = const [];
+  int? _plantillaActivaId;
 
   Map<String, dynamic>? _colaborador;
   int? _locationId;
@@ -186,12 +191,20 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
       _convId = aInt(d['conv_id']);
       _usuarioId = aInt(d['usuario_id']);
       _puedeVerPanel = aBool(d['puede_ver_panel']);
+      _puedeGestionar = aBool(d['puede_gestionar']);
       _ubicaciones = aListaDeMapas(d['ubicaciones']);
+      final todasUb = aListaDeMapas(d['todas_ubicaciones']);
+      _todasUbicaciones = todasUb.isNotEmpty ? todasUb : _ubicaciones;
       _colaboradores = aListaDeMapas(d['colaboradores']);
       _tareasSugeridas = (d['tareas_sugeridas'] is List ? d['tareas_sugeridas'] as List : const [])
           .map((e) => '$e'.trim())
           .where((s) => s.isNotEmpty)
           .toList();
+      _plantillas = normalizarPlantillasPlan(
+        d['plantillas'],
+        tareasSugeridasFallback: _tareasSugeridas,
+        puedeGestionar: _puedeGestionar,
+      );
 
       _freqCompSrv.clear();
       for (final c in _colaboradores) {
@@ -215,6 +228,7 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
         _locationId = aInt(_ubicaciones.first['id']);
         _ubicacionNombre = txt(_ubicaciones.first, 'nombre');
       }
+      _asegurarPlantillaActivaParaSede(forzarMejorDeSede: true);
 
       _pendientesAnteriores = (d['pendientes_anteriores'] is List ? d['pendientes_anteriores'] as List : const [])
           .map((e) => '$e'.trim())
@@ -298,6 +312,7 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
       if (lid > 0) {
         _locationId = lid;
         _ubicacionNombre = txt(c, 'ubicacion_nombre');
+        _asegurarPlantillaActivaParaSede();
       }
     });
 
@@ -380,11 +395,49 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
     setState(() => _tareas.add(_TareaPlan(id: _uidTarea(), texto: t)));
   }
 
-  void _usarPlantillaTienda() {
+  List<Map<String, dynamic>> _plantillasRapidasParaSede() {
+    final ord = ordenarPlantillasParaSede(_plantillas, _locationId);
+    final aplicables = ord.where((pl) {
+      final esComp = pl['es_compartida'] != false;
+      if (!esComp) return true;
+      final lid = aInt(pl['location_id']);
+      if (lid <= 0) return true;
+      return _locationId != null && _locationId! > 0 && lid == _locationId;
+    }).toList();
+    return (aplicables.isNotEmpty ? aplicables : ord).take(6).toList();
+  }
+
+  void _asegurarPlantillaActivaParaSede({bool forzarMejorDeSede = false}) {
+    final rapidas = _plantillasRapidasParaSede();
+    if (rapidas.isEmpty) {
+      _plantillaActivaId = _plantillas.isNotEmpty ? aInt(_plantillas.first['id']) : null;
+      return;
+    }
+    if (forzarMejorDeSede || _plantillaActivaId == null) {
+      _plantillaActivaId = aInt(rapidas.first['id']);
+      return;
+    }
+    final actual = _plantillas.cast<Map<String, dynamic>?>().firstWhere(
+          (pl) => aInt(pl?['id']) == _plantillaActivaId,
+          orElse: () => null,
+        );
+    if (actual == null) {
+      _plantillaActivaId = aInt(rapidas.first['id']);
+      return;
+    }
+    final actualLoc = aInt(actual['location_id']);
+    if (actual['es_compartida'] != false && actualLoc > 0 && _locationId != actualLoc) {
+      _plantillaActivaId = aInt(rapidas.first['id']);
+    }
+  }
+
+  void _usarPlantilla(Map<String, dynamic> pl) {
+    final lista = tareasDePlantilla(pl);
     final existentes = _tareas.map((t) => t.texto.toLowerCase().trim()).toSet();
     var sumadas = 0;
     setState(() {
-      for (final s in _tareasSugeridas) {
+      _plantillaActivaId = aInt(pl['id']);
+      for (final s in lista) {
         if (existentes.add(s.toLowerCase().trim())) {
           _tareas.add(_TareaPlan(id: _uidTarea(), texto: s));
           sumadas++;
@@ -392,7 +445,49 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
       }
     });
     HapticFeedback.selectionClick();
-    _avisar(sumadas > 0 ? 'Formato cargado ($sumadas actividades).' : 'Ya tienes el formato en tu lista.');
+    final nom = txt(pl, 'nombre').isEmpty ? 'Formato' : txt(pl, 'nombre');
+    _avisar(
+      sumadas > 0
+          ? '$nom cargado ($sumadas ${sumadas == 1 ? 'actividad' : 'actividades'}).'
+          : 'Ya tienes «$nom» en tu lista.',
+    );
+  }
+
+  Future<void> _abrirPlantillas({PlantillaBorradorInicial? editorInicial}) async {
+    await abrirHojaPlantillasPlan(
+      context,
+      api: widget.api,
+      plantillasIniciales: _plantillas,
+      todasUbicaciones: _todasUbicaciones.isNotEmpty ? _todasUbicaciones : _ubicaciones,
+      puedeGestionar: _puedeGestionar,
+      sedeSeleccionada: _locationId,
+      tareasActuales: _tareas.map((t) => t.texto).toList(),
+      editorInicial: editorInicial,
+      alCargarPlantilla: _usarPlantilla,
+      alSincronizar: ({
+        required plantillas,
+        required plantillasDashboard,
+        plantillaGuardada,
+        eliminadaId,
+      }) {
+        if (!mounted) return;
+        setState(() {
+          _plantillas = normalizarPlantillasPlan(
+            plantillas,
+            tareasSugeridasFallback: _tareasSugeridas,
+            puedeGestionar: _puedeGestionar,
+          );
+          if (plantillaGuardada != null && aInt(plantillaGuardada['id']) > 0) {
+            _plantillaActivaId = aInt(plantillaGuardada['id']);
+          } else if (eliminadaId != null && eliminadaId == _plantillaActivaId) {
+            _plantillaActivaId = null;
+            _asegurarPlantillaActivaParaSede(forzarMejorDeSede: true);
+          } else {
+            _asegurarPlantillaActivaParaSede();
+          }
+        });
+      },
+    );
   }
 
   void _traerPendientesAnteriores() {
@@ -837,6 +932,7 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
                                     orElse: () => null,
                                   );
                           _ubicacionNombre = ubSel == null ? '' : txt(ubSel, 'nombre');
+                          _asegurarPlantillaActivaParaSede();
                         });
                       },
                     ),
@@ -971,7 +1067,16 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
     bool todoListo,
   ) {
     final actualesLower = _tareas.map((t) => t.texto.toLowerCase().trim()).toSet();
-    final sugeridasRestantes = _tareasSugeridas.where((s) => !actualesLower.contains(s.toLowerCase().trim())).toList();
+    final rapidas = _plantillasRapidasParaSede();
+    final plActiva = _plantillas.cast<Map<String, dynamic>?>().firstWhere(
+              (pl) => aInt(pl?['id']) == _plantillaActivaId,
+              orElse: () => null,
+            ) ??
+        (rapidas.isNotEmpty ? rapidas.first : (_plantillas.isNotEmpty ? _plantillas.first : null));
+    final nombreActiva = plActiva != null ? txt(plActiva, 'nombre') : '';
+    final fuenteSugeridas = plActiva != null ? tareasDePlantilla(plActiva) : _tareasSugeridas;
+    final sugeridasRestantes = fuenteSugeridas.where((s) => !actualesLower.contains(s.toLowerCase().trim())).toList();
+    final primeraRapidaNombre = rapidas.isNotEmpty ? txt(rapidas.first, 'nombre') : 'Formato tienda';
 
     return FcGrupo(
       padding: const EdgeInsets.all(14),
@@ -1007,19 +1112,26 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
             spacing: 8,
             runSpacing: 6,
             children: [
-              FcToque(
-                alTocar: _usarPlantillaTienda,
-                child: Container(
-                  key: const Key('pdi_btn_plantilla'),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  decoration: BoxDecoration(
-                    color: accentSoft,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: accentBorder),
+              for (var i = 0; i < rapidas.length; i++)
+                FcToque(
+                  alTocar: () => _usarPlantilla(rapidas[i]),
+                  child: Container(
+                    key: i == 0 ? const Key('pdi_btn_plantilla') : Key('pdi_btn_plantilla_${aInt(rapidas[i]['id'])}'),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: accentSoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: aInt(rapidas[i]['id']) == aInt(plActiva?['id']) ? accent : accentBorder,
+                        width: aInt(rapidas[i]['id']) == aInt(plActiva?['id']) ? 1.3 : 1.0,
+                      ),
+                    ),
+                    child: Text(
+                      '+ ${txt(rapidas[i], 'nombre')}',
+                      style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: accent),
+                    ),
                   ),
-                  child: Text('+ Formato tienda', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: accent)),
                 ),
-              ),
               if (_pendientesAnteriores.isNotEmpty)
                 FcToque(
                   alTocar: _traerPendientesAnteriores,
@@ -1037,6 +1149,25 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
                     ),
                   ),
                 ),
+              FcToque(
+                alTocar: _abrirPlantillas,
+                child: Container(
+                  key: const Key('pdi_btn_abrir_plantillas'),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: p.fill,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.layers_outlined, size: 14.5, color: p.label),
+                      const SizedBox(width: 5),
+                      Text('Plantillas', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.label)),
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -1089,7 +1220,7 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
               padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
               child: Center(
                 child: Text(
-                  'Toca + Formato tienda o escribe arriba tus actividades de hoy.',
+                  'Toca + $primeraRapidaNombre o escribe arriba tus actividades de hoy.',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13.5, color: p.label2),
                 ),
@@ -1171,31 +1302,68 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
                 ],
               ],
             ),
-          if (sugeridasRestantes.isNotEmpty) ...[
+          if (sugeridasRestantes.isNotEmpty || _tareas.length >= 2) ...[
             const SizedBox(height: 10),
             Divider(height: 1, color: p.sep.withValues(alpha: 0.25)),
             const SizedBox(height: 10),
-            Text('Sugerencias rápidas', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.label2)),
-            const SizedBox(height: 8),
             Wrap(
-              spacing: 6,
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
               runSpacing: 6,
               children: [
-                for (final s in sugeridasRestantes)
+                Text(
+                  sugeridasRestantes.isNotEmpty
+                      ? (nombreActiva.isNotEmpty ? 'Sugerencias · $nombreActiva' : 'Sugerencias rápidas')
+                      : 'Formato reutilizable',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: p.label2),
+                ),
+                if (_tareas.length >= 2)
                   FcToque(
-                    alTocar: () => _agregarTareaTexto(s),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: p.bg,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: p.sep.withValues(alpha: 0.35)),
+                    alTocar: () => _abrirPlantillas(
+                      editorInicial: PlantillaBorradorInicial(
+                        tareas: _tareas.map((t) => t.texto).toList(),
+                        esCompartida: false,
                       ),
-                      child: Text('+ $s', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.label)),
+                    ),
+                    child: Container(
+                      key: const Key('pdi_btn_guardar_como_plantilla'),
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: accentSoft,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: accentBorder),
+                      ),
+                      child: Text(
+                        '+ Guardar lista como plantilla',
+                        style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: accent),
+                      ),
                     ),
                   ),
               ],
             ),
+            if (sugeridasRestantes.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final s in sugeridasRestantes)
+                    FcToque(
+                      alTocar: () => _agregarTareaTexto(s),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: p.bg,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: p.sep.withValues(alpha: 0.35)),
+                        ),
+                        child: Text('+ $s', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.label)),
+                      ),
+                    ),
+                ],
+              ),
+            ],
           ],
         ],
       ),

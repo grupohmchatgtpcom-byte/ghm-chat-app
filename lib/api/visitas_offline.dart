@@ -856,6 +856,25 @@ class VisitasOffline {
     final expListos = aInt(cli['expediente_listos']);
     final expComp = aBool(cli['expediente_completo']) || (expDisp && expListos >= expTotal);
 
+    final hoyDt = DateTime.now();
+    final hoyYmd = '${hoyDt.year}-${hoyDt.month.toString().padLeft(2, '0')}-${hoyDt.day.toString().padLeft(2, '0')}';
+    final nomCli = aTexto(cli['nombre']).isEmpty ? 'Cliente #$clienteId' : aTexto(cli['nombre']);
+    final rifCli = aTexto(cli['rif']).isNotEmpty ? aTexto(cli['rif']) : aTexto(cli['ci']);
+    final telCli = aTexto(cli['mobile']).isNotEmpty ? aTexto(cli['mobile']) : aTexto(cli['telefono']);
+    final dirCli = aTexto(cli['direccion']);
+    final codCli = aTexto(cli['codigo']).isNotEmpty ? aTexto(cli['codigo']) : aTexto(cli['contact_id']);
+    final faltanFc = <String>[
+      if (nomCli.trim().isEmpty) 'Razón social / comercio',
+      if (dirCli.trim().isEmpty) 'Dirección',
+      'Tipo de negocio',
+      'Punto de referencia',
+      if (rifCli.trim().isEmpty) 'RIF',
+      if (telCli.trim().isEmpty) 'Teléfono 1',
+      'Nombre del contacto 1',
+      'Cargo del contacto 1',
+      'Referencia comercial (mín. 1)',
+    ];
+
     return {
       'success': true,
       '_offline': true,
@@ -863,16 +882,17 @@ class VisitasOffline {
       'moneda': '\$',
       'cliente': {
         'id': clienteId,
-        'nombre': aTexto(cli['nombre']).isEmpty ? 'Cliente #$clienteId' : aTexto(cli['nombre']),
+        'codigo': codCli,
+        'nombre': nomCli,
         'contacto': aTexto(cli['contacto']).isNotEmpty ? aTexto(cli['contacto']) : aTexto(cli['nombre']),
-        'rif': aTexto(cli['rif']).isNotEmpty ? aTexto(cli['rif']) : aTexto(cli['ci']),
-        'telefono': aTexto(cli['mobile']).isNotEmpty ? aTexto(cli['mobile']) : aTexto(cli['telefono']),
+        'rif': rifCli,
+        'telefono': telCli,
         'correo': aTexto(cli['correo']),
-        'direccion': aTexto(cli['direccion']),
+        'direccion': dirCli,
         'vendedor': vendedor.isEmpty ? null : vendedor,
         'tiene_ubicacion': tieneUbic,
         'mapa': mapaUrl.isEmpty ? null : mapaUrl,
-        'entrega': aBool(cli['pendiente_entrega']) ? null : (aTexto(cli['entrega']).isNotEmpty ? aTexto(cli['entrega']) : aTexto(cli['direccion'])),
+        'entrega': aBool(cli['pendiente_entrega']) ? null : (aTexto(cli['entrega']).isNotEmpty ? aTexto(cli['entrega']) : dirCli),
       },
       'deuda': deuda,
       'facturas': facturas,
@@ -902,6 +922,41 @@ class VisitasOffline {
       },
       'expediente_puede_subir': false,
       'expediente_slots': const {'documentos': <String, dynamic>{}, 'fotos': <String, dynamic>{}},
+      'ficha_disponible': true,
+      'ficha_puede_llenar': true,
+      'ficha_credito_aprobado': null,
+      'ficha_estado': {
+        'existe': false,
+        'completa': false,
+        'faltan': faltanFc,
+        'llenos': 0,
+        'total': 9,
+      },
+      'ficha_credito': {
+        'id': null,
+        'contact_id': clienteId,
+        'fecha': hoyYmd,
+        'vendedor_nombre': vendedor,
+        'codigo_cliente': codCli,
+        'razon_social': nomCli,
+        'direccion': dirCli,
+        'tipo_negocio': '',
+        'punto_referencia': '',
+        'rif': rifCli,
+        'telefono_1': telCli,
+        'telefono_2': '',
+        'contacto_1_nombre': '',
+        'contacto_1_cargo': '',
+        'contacto_2_nombre': '',
+        'contacto_2_cargo': '',
+        'referencias_comerciales': const <Map<String, dynamic>>[],
+        'propuesta_venta': const <Map<String, dynamic>>[],
+        'propuesta_total': 0,
+        'numero_cotizacion': '',
+        'dias_solicitados': null,
+        'monto_solicitado': null,
+        'aprobadores': const <Map<String, dynamic>>[],
+      },
     };
   }
 
@@ -1108,6 +1163,14 @@ class VisitasOffline {
           await aprenderDeDatos(usuarioId, item.key, d);
           preparados++;
         } catch (_) {}
+        if (!(cancelado?.call() ?? false) && api.cacheOffline != null) {
+          final rutaFicha = '/rutas/chat/ficha/${item.key}';
+          if (!await api.tieneCache(rutaFicha)) {
+            try {
+              await api.get(rutaFicha);
+            } catch (_) {}
+          }
+        }
         hechos++;
         final baseForm = esGerenteEquipo ? 0.73 : 0.60;
         final totalLista = lista.isEmpty ? 1 : lista.length;
@@ -1156,6 +1219,9 @@ class VisitasOffline {
         try {
           final d = exigirExito(await api.get('/rutas/evaluar/$cid/datos', query: {if (pid > 0) 'parada': '$pid'}));
           await aprenderDeDatos(usuarioId, cid, d);
+          if (api.cacheOffline != null && !await api.tieneCache('/rutas/chat/ficha/$cid')) {
+            await api.get('/rutas/chat/ficha/$cid');
+          }
         } on ApiError catch (e) {
           if (e.sinRed) return;
         } catch (_) {}

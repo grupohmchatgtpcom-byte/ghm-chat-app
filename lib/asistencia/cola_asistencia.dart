@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../api/api.dart';
@@ -109,6 +109,18 @@ class ColaAsistencia {
   /// Una subida a la vez en toda la app (la pantalla del terminal y el arranque pueden pedirla juntas).
   static bool _subiendo = false;
 
+  /// Notificador e índice en RAM para la insignia central de `GestorColasOffline` (0 ms).
+  static final ValueNotifier<int> cambios = ValueNotifier<int>(0);
+  static final Map<int, int> _conteoPorOperador = {};
+
+  static int cantidadEnMemoria(int uid) => uid <= 0 ? 0 : (_conteoPorOperador[uid] ?? 0);
+
+  @visibleForTesting
+  static void reiniciarMemoriaParaPruebas() {
+    _conteoPorOperador.clear();
+    _subiendo = false;
+  }
+
   Future<Directory> _dir() async {
     final d = await _carpeta();
     if (!await d.exists()) await d.create(recursive: true);
@@ -129,6 +141,11 @@ class ColaAsistencia {
       }
     }
     salida.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+    if (operador != null && operador > 0) {
+      final antes = _conteoPorOperador[operador];
+      _conteoPorOperador[operador] = salida.length;
+      if (antes != salida.length) cambios.value++;
+    }
     return salida;
   }
 
@@ -139,13 +156,28 @@ class ColaAsistencia {
     final tmp = File('${d.path}/${m.clave}.json.tmp');
     await tmp.writeAsString(jsonEncode(m.aJson()), flush: true);
     await tmp.rename('${d.path}/${m.clave}.json');
+    if (m.operador > 0) {
+      _conteoPorOperador[m.operador] = (_conteoPorOperador[m.operador] ?? 0) + 1;
+    }
+    cambios.value++;
   }
 
-  Future<void> quitar(String clave) async {
+  Future<void> quitar(String clave, {int? operador}) async {
     final d = await _dir();
-    for (final f in [File('${d.path}/$clave.json'), File('${d.path}/$clave.jpg')]) {
+    var opDetectado = operador ?? 0;
+    final archJson = File('${d.path}/$clave.json');
+    if (opDetectado <= 0 && await archJson.exists()) {
+      try {
+        opDetectado = aInt(aMapa(jsonDecode(await archJson.readAsString()))['operador']);
+      } catch (_) {}
+    }
+    for (final f in [archJson, File('${d.path}/$clave.jpg')]) {
       if (await f.exists()) await f.delete();
     }
+    if (opDetectado > 0 && (_conteoPorOperador[opDetectado] ?? 0) > 0) {
+      _conteoPorOperador[opDetectado] = (_conteoPorOperador[opDetectado]! - 1).clamp(0, 999999);
+    }
+    cambios.value++;
   }
 
   /// Sube lo que espera de [operador]. Sin red se queda todo donde está y devuelve lo que alcanzó a subir.

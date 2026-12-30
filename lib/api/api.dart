@@ -86,8 +86,22 @@ class Api {
   CacheOffline? cacheOffline;
   DateTime? _ultimoFalloRed;
 
-  /// Si falló la red recientemente (últimos 20 s): acelera las peticiones cacheables para abrir pantallas al instante.
-  bool get sinRedReciente => _ultimoFalloRed != null && DateTime.now().difference(_ultimoFalloRed!) < const Duration(seconds: 20);
+  /// Si falló la red recientemente (últimos 90 s): acelera las peticiones cacheables para abrir pantallas al instante.
+  /// Se reinicia de inmediato en cuanto entra cualquier respuesta del servidor o Android confirma reconexión.
+  bool get sinRedReciente {
+    final fallo = _ultimoFalloRed;
+    if (fallo == null) return false;
+    if (RedTelefono.instancia.conectadoActual.value == null && RedTelefono.instancia.conexionConfirmada) {
+      _ultimoFalloRed = null;
+      return false;
+    }
+    final recon = RedTelefono.instancia.ultimaReconexion;
+    if (recon != null && recon.isAfter(fallo)) {
+      _ultimoFalloRed = null;
+      return false;
+    }
+    return DateTime.now().difference(fallo) < const Duration(seconds: 90);
+  }
 
   /// Lee de la caché offline una petición GET guardada previamente (o null si no existe).
   Future<Map<String, dynamic>?> leerCache(String ruta, {Map<String, String>? query}) async {
@@ -132,9 +146,12 @@ class Api {
       }
     }
     var esperaEfectiva = sinRedOS && espera > const Duration(seconds: 2) ? const Duration(seconds: 2) : espera;
-    if (cacheable && sinRedReciente && esperaEfectiva > const Duration(milliseconds: 1500)) {
-      if (await cache.tiene(ruta, query)) {
-        esperaEfectiva = const Duration(milliseconds: 1500);
+    if (cacheable) {
+      // Anti-«señal fantasma»: si ya tenemos copia válida en caché, no bloqueamos 30 s con 1 barra sin tráfico;
+      // esperamos máx. 5 s en el primer intento (y 1.5 s durante los 90 s posteriores a un corte).
+      final topeConCache = sinRedReciente ? const Duration(milliseconds: 1500) : const Duration(seconds: 5);
+      if (esperaEfectiva > topeConCache && await cache.tiene(ruta, query)) {
+        esperaEfectiva = topeConCache;
       }
     }
     try {

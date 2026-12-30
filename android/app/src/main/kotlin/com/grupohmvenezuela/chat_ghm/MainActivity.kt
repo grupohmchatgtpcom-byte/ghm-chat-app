@@ -40,6 +40,9 @@ class MainActivity : FlutterActivity() {
         if (Compartidos.alCambiar === avisoCompartido) Compartidos.alCambiar = null
         if (DescargaOfflineService.alPedirDetener === avisoDetenerDescarga) DescargaOfflineService.alPedirDetener = null
         if (DescargaOfflineService.alDispararHorario === avisoHorarioDescarga) DescargaOfflineService.alDispararHorario = null
+        if (SincronizarColasJobService.alPedirSincronizarEnVivo === avisoSincronizarColas) {
+            SincronizarColasJobService.alPedirSincronizarEnVivo = null
+        }
         escucharRed(false)
         super.onDestroy()
     }
@@ -657,18 +660,43 @@ class MainActivity : FlutterActivity() {
 
     private var avisoDetenerDescarga: (() -> Unit)? = null
     private var avisoHorarioDescarga: (() -> Unit)? = null
+    private var avisoSincronizarColas: (((Boolean) -> Unit) -> Unit)? = null
 
     /** Servicio en primer plano estilo copia de seguridad de WhatsApp (`ghm.chat/descarga_offline`). */
     private fun descargaEnSegundoPlano(flutterEngine: FlutterEngine) {
         val canal = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghm.chat/descarga_offline")
         val aviso: () -> Unit = { runOnUiThread { canal.invokeMethod("detener", null) } }
         val avisoHorario: () -> Unit = { runOnUiThread { canal.invokeMethod("horario", null) } }
+        val avisoColas: ((Boolean) -> Unit) -> Unit = { alTerminar ->
+            runOnUiThread {
+                canal.invokeMethod("sincronizarColas", null, object : MethodChannel.Result {
+                    override fun success(result: Any?) {
+                        alTerminar(result == true)
+                    }
+
+                    override fun error(errorCode: String, errorMessage: String?, errorDetails: Any?) {
+                        alTerminar(true)
+                    }
+
+                    override fun notImplemented() {
+                        alTerminar(false)
+                    }
+                })
+            }
+        }
         avisoDetenerDescarga = aviso
         avisoHorarioDescarga = avisoHorario
+        avisoSincronizarColas = avisoColas
         DescargaOfflineService.alPedirDetener = aviso
         DescargaOfflineService.alDispararHorario = avisoHorario
+        SincronizarColasJobService.alPedirSincronizarEnVivo = avisoColas
         canal.setMethodCallHandler { llamada, resultado ->
             when (llamada.method) {
+                "programarSyncColas" -> {
+                    val activar = llamada.argument<Boolean>("activo") == true
+                    SincronizarColasJobService.programar(this, activar)
+                    resultado.success(null)
+                }
                 "programarHorario" -> {
                     val activar = llamada.argument<Boolean>("activo") != false
                     val desfase = llamada.argument<Number>("desfaseMin")?.toInt()

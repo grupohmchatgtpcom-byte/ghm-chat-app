@@ -3,12 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/api.dart';
+import '../api/cache_offline.dart';
 import '../config.dart';
 import '../modelos/fichas.dart' show bolivares, usd;
 import '../modelos/mensaje.dart' show formatoMonto;
 import '../modelos/util.dart';
 import '../ui/apariencia.dart';
-import '../ui/ficha_comun.dart' show avisoCorto, txt;
+import '../ui/ficha_comun.dart' show BannerDatosOffline, avisoCorto, txt;
 import '../ui/ficha_solicitud_deuda.dart' show ColaEstadoSolicitudesDeuda;
 import 'solicitudes_deuda_form.dart';
 
@@ -52,8 +53,15 @@ class _BotonSolicitudesDeudaPanelState extends State<BotonSolicitudesDeudaPanel>
   }
 
   Future<void> _pedir() async {
+    const ruta = '/mi-panel/solicitudes-deuda/resumen';
+    if (_resumen == null) {
+      final cache = await widget.api.leerCache(ruta);
+      if (cache != null && mounted && _resumen == null) {
+        setState(() => _resumen = cache);
+      }
+    }
     try {
-      final r = exigirExito(await widget.api.get('/mi-panel/solicitudes-deuda/resumen'));
+      final r = exigirExito(await widget.api.get(ruta));
       if (mounted) setState(() => _resumen = r);
     } catch (_) {}
   }
@@ -165,6 +173,8 @@ class _SolicitudesDeudaPantallaState extends State<SolicitudesDeudaPantalla> {
 
   bool _cargando = true;
   String? _error;
+  bool _esOffline = false;
+  String _offlineEn = '';
   bool _puedeAprobar = false;
   bool _veTodas = false;
   double _tasaBcv = 0;
@@ -192,44 +202,63 @@ class _SolicitudesDeudaPantallaState extends State<SolicitudesDeudaPantalla> {
     super.dispose();
   }
 
+  void _aplicarRespuestaDatos(Map<String, dynamic> r) {
+    final sols = aListaDeMapas(r['solicitudes']);
+    final sedesRaw = r['sedes'] is List
+        ? (r['sedes'] as List).map((e) => aTexto(e).trim()).where((e) => e.isNotEmpty).toList()
+        : const <String>[];
+    _puedeAprobar = aBool(r['puede_aprobar']);
+    _veTodas = aBool(r['ve_todas']);
+    _tasaBcv = aNum(r['tasa_bcv']);
+    _tiposDeuda = aListaDeMapas(r['tipos_deuda']);
+    _colaboradoresElegibles = aListaDeMapas(r['colaboradores_elegibles']);
+    _sedes = sedesRaw;
+    _kpis = aMapa(r['kpis']);
+    _solicitudes = sols;
+    _esOffline = esRespuestaOffline(r);
+    _offlineEn = fechaRespuestaOffline(r);
+    _cargando = false;
+    _error = null;
+  }
+
   Future<void> _cargar({bool silencioso = false}) async {
+    final query = <String, String>{
+      'estado': _estadoFiltro,
+      if (_sedeFiltro.isNotEmpty) 'sede': _sedeFiltro,
+      if (_buscarCtrl.text.trim().isNotEmpty) 'q': _buscarCtrl.text.trim(),
+    };
     if (!silencioso) {
       setState(() {
         _cargando = true;
         _error = null;
       });
     }
+    if (_solicitudes.isEmpty) {
+      final cache = await widget.api.leerCache('/solicitudes-deuda/datos', query: query) ??
+          await widget.api.leerCache('/mi-panel/solicitudes-deuda/datos', query: query) ??
+          (query.length == 1 && _estadoFiltro == 'todos'
+              ? (await widget.api.leerCache('/solicitudes-deuda/datos') ??
+                  await widget.api.leerCache('/mi-panel/solicitudes-deuda/datos'))
+              : null);
+      if (cache != null && aBool(cache['ok']) && mounted && _solicitudes.isEmpty) {
+        setState(() => _aplicarRespuestaDatos(cache));
+      }
+    }
     try {
-      final query = <String, String>{
-        'estado': _estadoFiltro,
-        if (_sedeFiltro.isNotEmpty) 'sede': _sedeFiltro,
-        if (_buscarCtrl.text.trim().isNotEmpty) 'q': _buscarCtrl.text.trim(),
-      };
       final r = await widget.api.get('/solicitudes-deuda/datos', query: query);
       if (!mounted) return;
       if (!aBool(r['ok'])) {
         setState(() {
           _cargando = false;
-          _error = aTexto(r['error']).isNotEmpty ? aTexto(r['error']) : 'No se pudo cargar el listado.';
+          if (_solicitudes.isEmpty) {
+            _error = aTexto(r['error']).isNotEmpty ? aTexto(r['error']) : 'No se pudo cargar el listado.';
+          }
         });
         return;
       }
 
-      final sols = aListaDeMapas(r['solicitudes']);
-      final sedesRaw = r['sedes'] is List ? (r['sedes'] as List).map((e) => aTexto(e).trim()).where((e) => e.isNotEmpty).toList() : const <String>[];
-
-      setState(() {
-        _puedeAprobar = aBool(r['puede_aprobar']);
-        _veTodas = aBool(r['ve_todas']);
-        _tasaBcv = aNum(r['tasa_bcv']);
-        _tiposDeuda = aListaDeMapas(r['tipos_deuda']);
-        _colaboradoresElegibles = aListaDeMapas(r['colaboradores_elegibles']);
-        _sedes = sedesRaw;
-        _kpis = aMapa(r['kpis']);
-        _solicitudes = sols;
-        _cargando = false;
-        _error = null;
-      });
+      setState(() => _aplicarRespuestaDatos(r));
+      final sols = _solicitudes;
 
       final sinc = ColaEstadoSolicitudesDeuda.de(widget.api);
       for (final s in sols) {
@@ -250,13 +279,17 @@ class _SolicitudesDeudaPantallaState extends State<SolicitudesDeudaPantalla> {
       if (!mounted) return;
       setState(() {
         _cargando = false;
-        _error = e.sinRed ? '${e.avisoCorto}.' : e.mensaje;
+        if (_solicitudes.isEmpty) {
+          _error = e.sinRed ? '${e.avisoCorto}.' : e.mensaje;
+        }
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _cargando = false;
-        _error = 'Error al cargar las solicitudes de deuda.';
+        if (_solicitudes.isEmpty) {
+          _error = 'Error al cargar las solicitudes de deuda.';
+        }
       });
     }
   }
@@ -412,6 +445,11 @@ class _SolicitudesDeudaPantallaState extends State<SolicitudesDeudaPantalla> {
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.fromLTRB(14, 14, 14, 88),
           children: [
+            if (_esOffline)
+              BannerDatosOffline(
+                guardadoEn: _offlineEn,
+                alReintentar: _cargar,
+              ),
             // KPIs
             Row(
               children: [

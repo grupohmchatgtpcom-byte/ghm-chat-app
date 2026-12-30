@@ -55,6 +55,87 @@ class MiAvisoEstado extends ChangeNotifier {
   final AlmacenLocal? local;
   final int miId;
 
+  static final ValueNotifier<int> cambiosCola = ValueNotifier<int>(0);
+  static final Map<int, Map<String, dynamic>?> _pendientesMem = {};
+
+  static String claveColaDe(int uid) => 'u${uid}_mi_aviso_cola';
+
+  static int cantidadEnMemoria(int uid) => (uid > 0 && _pendientesMem[uid] != null) ? 1 : 0;
+
+  static Map<String, dynamic>? pendienteEnMemoria(int uid) => uid > 0 ? _pendientesMem[uid] : null;
+
+  /// Lee el aviso de asistencia pendiente de [uid] desde `AlmacenLocal` (descartando si ya cambió el día).
+  static Future<Map<String, dynamic>?> leerColaDe(AlmacenLocal? local, int uid) async {
+    if (local == null || uid <= 0) return _pendientesMem[uid];
+    final crudo = await local.leer(claveColaDe(uid));
+    if (crudo == null || crudo.isEmpty || crudo == 'null') {
+      final habia = _pendientesMem[uid] != null;
+      _pendientesMem[uid] = null;
+      if (habia) cambiosCola.value++;
+      return null;
+    }
+    Map<String, dynamic>? p;
+    try {
+      final d = jsonDecode(crudo);
+      p = d is Map<String, dynamic> ? d : null;
+    } catch (_) {
+      p = null;
+    }
+    final hoy = _ahoraTelefono().substring(0, 10);
+    if (p != null && aTexto(p['fecha']) != hoy) {
+      await local.guardar(claveColaDe(uid), 'null');
+      p = null;
+    }
+    final cambio = (_pendientesMem[uid] == null) != (p == null);
+    _pendientesMem[uid] = p;
+    if (cambio) cambiosCola.value++;
+    return p;
+  }
+
+  static Future<void> descartarColaDe(AlmacenLocal? local, int uid) async {
+    if (uid <= 0) return;
+    _pendientesMem[uid] = null;
+    if (local != null) await local.guardar(claveColaDe(uid), 'null');
+    cambiosCola.value++;
+  }
+
+  /// Envía en segundo plano el aviso de llegada tarde/ausencia pendiente sin requerir que `MiAvisoPantalla` esté abierta.
+  static Future<int> sincronizarSinPantalla(Api api, AlmacenLocal? local, int uid) async {
+    if (local == null || uid <= 0) return 0;
+    final p = await leerColaDe(local, uid);
+    if (p == null) return 0;
+    final camposRaw = p['campos'];
+    if (camposRaw is! Map) {
+      await descartarColaDe(local, uid);
+      return 0;
+    }
+    final campos = Map<String, String>.from(camposRaw.map((k, v) => MapEntry('$k', '$v')))
+      ..['escrito_en'] = aTexto(p['escrito_en']);
+    try {
+      await api.post('/mi-panel/mi-aviso', campos);
+      await descartarColaDe(local, uid);
+      return 1;
+    } on ApiError catch (e) {
+      if (e.sinRed || e.status == 401 || e.status == 419 || e.status >= 500) return 0;
+      if (e.status == 422 && (campos['llega_aprox'] ?? '').isNotEmpty) {
+        campos['llega_aprox'] = '';
+        p['campos'] = Map<String, String>.from(campos)..remove('escrito_en');
+        _pendientesMem[uid] = p;
+        await local.guardar(claveColaDe(uid), jsonEncode(p));
+        return sincronizarSinPantalla(api, local, uid);
+      }
+      await descartarColaDe(local, uid);
+      return 0;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  @visibleForTesting
+  static void reiniciarMemoriaParaPruebas() {
+    _pendientesMem.clear();
+  }
+
   Map<String, dynamic>? tarjeta;
   String? porQueNo;
   bool cargando = true;
@@ -177,9 +258,12 @@ class MiAvisoEstado extends ChangeNotifier {
       pendiente = null;
       await _guardarCola();
     }
+    if (miId > 0) _pendientesMem[miId] = pendiente;
   }
 
   Future<void> _guardarCola() async {
+    if (miId > 0) _pendientesMem[miId] = pendiente;
+    cambiosCola.value++;
     final l = local;
     if (l == null) return;
     await l.guardar(_claveCola, pendiente == null ? 'null' : jsonEncode(pendiente));

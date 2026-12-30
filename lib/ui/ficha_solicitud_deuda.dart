@@ -68,7 +68,7 @@ class ColaEstadoSolicitudesDeuda {
 
   Future<void> _despachar() async {
     if (_cola.isEmpty) return;
-    final ids = _cola.take(50).toList();
+    final ids = (_cola.toList()..sort()).take(50).toList();
     _cola.removeAll(ids);
     try {
       final r = await api.get('/solicitudes-deuda/estado-lote', query: {'ids': ids.join(',')});

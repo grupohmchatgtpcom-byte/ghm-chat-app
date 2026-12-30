@@ -226,21 +226,43 @@ class ColaConteosOffline {
 
   final Set<int> _sincronizando = {};
   final ValueNotifier<int> cambios = ValueNotifier<int>(0);
+  final Map<int, int> _conteoPorUsuario = {};
+  final Map<String, String> _erroresPorClave = {};
   bool puedeHaberPendientes = false;
+
+  int cantidadEnMemoria(int uid) => uid <= 0 ? 0 : (_conteoPorUsuario[uid] ?? 0);
+
+  int erroresEnMemoria(int uid) {
+    if (uid <= 0) return 0;
+    final pref = 'u${uid}_';
+    var n = 0;
+    for (final e in _erroresPorClave.entries) {
+      if (e.key.startsWith(pref) && e.value.isNotEmpty) n++;
+    }
+    return n;
+  }
+
+  String? errorDeClave(String clave) => _erroresPorClave[clave];
 
   Future<List<String>> _leerClaves(AlmacenLocal local, int uid) async {
     if (uid <= 0) return const [];
     final raw = await local.leer(_claveIndice(uid));
-    if (raw == null || raw.isEmpty) return const [];
+    if (raw == null || raw.isEmpty) {
+      _conteoPorUsuario[uid] = 0;
+      return const [];
+    }
     try {
       final dec = jsonDecode(raw);
       if (dec is List) {
-        return [
+        final lista = [
           for (final x in dec)
             if (aTexto(x).isNotEmpty) aTexto(x),
         ];
+        _conteoPorUsuario[uid] = lista.length;
+        return lista;
       }
     } catch (_) {}
+    _conteoPorUsuario[uid] = 0;
     return const [];
   }
 
@@ -249,6 +271,7 @@ class ColaConteosOffline {
     final lista = List<String>.from(await _leerClaves(local, uid));
     if (!lista.contains(claveBorrador)) {
       lista.add(claveBorrador);
+      _conteoPorUsuario[uid] = lista.length;
       puedeHaberPendientes = true;
       await local.guardar(_claveIndice(uid), jsonEncode(lista));
       cambios.value++;
@@ -257,12 +280,37 @@ class ColaConteosOffline {
 
   Future<void> quitarClaveBorrador(AlmacenLocal local, int uid, String claveBorrador) async {
     if (uid <= 0 || claveBorrador.isEmpty) return;
+    _erroresPorClave.remove(claveBorrador);
     final lista = List<String>.from(await _leerClaves(local, uid));
     if (lista.remove(claveBorrador)) {
-      puedeHaberPendientes = lista.isNotEmpty;
+      _conteoPorUsuario[uid] = lista.length;
+      puedeHaberPendientes = lista.isNotEmpty || _conteoPorUsuario.values.any((c) => c > 0);
       await local.guardar(_claveIndice(uid), lista.isEmpty ? '' : jsonEncode(lista));
       cambios.value++;
     }
+  }
+
+  /// Descarta un borrador de conteo pendiente y limpia sus fotos locales asociadas.
+  Future<void> descartarBorrador(AlmacenLocal? local, int uid, String claveBorrador) async {
+    if (local == null || uid <= 0 || claveBorrador.isEmpty) return;
+    try {
+      final raw = await local.leer(claveBorrador);
+      if (raw != null && raw.isNotEmpty) {
+        final dec = jsonDecode(raw);
+        if (dec is Map<String, dynamic>) {
+          for (final l in aListaDeMapas(dec['lineas'])) {
+            for (final f in aListaDeMapas(l['fotos'])) {
+              final p = aTexto(f['path']);
+              if (ConteosOffline.esFotoLocal(p)) {
+                await ConteosOffline.borrarFotoLocalSiExiste(p);
+              }
+            }
+          }
+        }
+      }
+    } catch (_) {}
+    await local.guardar(claveBorrador, '');
+    await quitarClaveBorrador(local, uid, claveBorrador);
   }
 
   /// Devuelve el resumen de borradores de conteo pendientes de sincronizar de [uid].
@@ -284,10 +332,12 @@ class ColaConteosOffline {
             'especifico': aBool(dec['especifico']),
             'pendiente_finalizar': aBool(dec['pendiente_finalizar']),
             'lineas': aListaDeMapas(dec['lineas']).length,
+            if ((_erroresPorClave[c] ?? '').isNotEmpty) 'error': _erroresPorClave[c],
           });
         }
       } catch (_) {}
     }
+    _conteoPorUsuario[uid] = res.length;
     return res;
   }
 
@@ -412,6 +462,8 @@ class ColaConteosOffline {
         try {
           final crudo = await api.postJson('/inventory-counts', payload);
           if (crudo['falta_checkin'] == true) {
+            _erroresPorClave[clave] = 'Falta completar el check-in previo de la tienda.';
+            cambios.value++;
             continue;
           }
           final r = exigirExito(crudo);
@@ -436,12 +488,17 @@ class ColaConteosOffline {
             }));
           }
 
+          _erroresPorClave.remove(clave);
           await local.guardar(clave, '');
           await quitarClaveBorrador(local, uid, clave);
           sincronizados++;
         } on ApiError catch (e) {
           if (e.sinRed) break;
-        } catch (_) {
+          _erroresPorClave[clave] = e.mensaje;
+          cambios.value++;
+        } catch (e) {
+          _erroresPorClave[clave] = '$e';
+          cambios.value++;
           break;
         }
       }
@@ -454,6 +511,8 @@ class ColaConteosOffline {
   @visibleForTesting
   static void reiniciarParaPruebas() {
     instancia._sincronizando.clear();
+    instancia._conteoPorUsuario.clear();
+    instancia._erroresPorClave.clear();
     instancia.puedeHaberPendientes = false;
   }
 }

@@ -12,7 +12,9 @@ import '../ui/apariencia.dart';
 import '../ui/fechas.dart';
 import '../ui/ficha_comun.dart';
 import 'comentarios.dart';
+import 'devolucion_factura.dart';
 import 'ficha_pedido.dart';
+import 'proceso_devoluciones.dart';
 
 /// La campana de la cabecera de Chats (app 0.9.7, 28 oct 2026), como la 🔔 del chat web: con los avisos sin leer en
 /// una insignia roja, que se va cuando no queda ninguno.
@@ -107,6 +109,11 @@ class _NotificacionesPantallaState extends State<NotificacionesPantalla> {
         await abrirComentarios(context, _c.api, tipo: d.tipo, id: d.id, titulo: n.partes.titulo);
       case AbreAviso.fichaPedido:
         await abrirFichaPedido(context, _c.api, mensajeId: d.id);
+      case AbreAviso.devolucion:
+        await abrirProcesoDevolucion(context, _c.api, id: d.id);
+      case AbreAviso.solicitarDevolucion:
+        final msg = await abrirDevolucionFactura(context, api: _c.api, facturaInicialId: d.id > 0 ? d.id : null);
+        if (mounted && msg != null && msg.isNotEmpty) avisoCorto(context, msg);
       case AbreAviso.enlace:
         await abrirEnlace(context, urlDelSitio(n.link));
       case AbreAviso.nada:
@@ -212,11 +219,16 @@ class _NotificacionesPantallaState extends State<NotificacionesPantalla> {
   }
 
   /// Lo que dice debajo de la hora de a dónde lleva (la web: «toca para ver la ficha»).
-  String _pista(Notificacion n) => switch (destinoDeAviso(n, tengoElChat: _tengoElChat).abre) {
-        AbreAviso.comentarios => 'Toca para ver los comentarios',
-        AbreAviso.fichaPedido => 'Toca para ver la ficha',
-        _ => '',
-      };
+  String _pista(Notificacion n) {
+    final d = destinoDeAviso(n, tengoElChat: _tengoElChat);
+    return switch (d.abre) {
+      AbreAviso.comentarios => 'Toca para ver los comentarios',
+      AbreAviso.fichaPedido => 'Toca para ver la ficha',
+      AbreAviso.devolucion => 'Toca para ver la devolución',
+      AbreAviso.solicitarDevolucion => d.id > 0 ? 'Toca para solicitar devolución' : 'Toca para abrir devoluciones',
+      _ => '',
+    };
+  }
 }
 
 /// Una fila de la campana: el emoji del aviso en su círculo, el título (lo de antes de los dos puntos), el detalle a

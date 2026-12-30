@@ -121,7 +121,16 @@ class _Pedido extends StatelessWidget {
                 ],
               ),
             ),
-          if (devolucion != null) FranjaDevolucionPedido(info: devolucion),
+          if (devolucion != null)
+            FranjaDevolucionPedido(
+              info: devolucion,
+              alTocar: !inhabilitada && devolucion.id > 0
+                  ? () async {
+                      final hecho = await abrirProcesoDevolucion(context, c.api, id: devolucion.id);
+                      if (hecho == true) c.alCambiar?.call();
+                    }
+                  : null,
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
             child: Column(

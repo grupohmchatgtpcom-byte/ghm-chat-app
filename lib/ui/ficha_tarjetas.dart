@@ -27,6 +27,7 @@ import '../pantallas/ficha_tramite.dart';
 import '../pantallas/ficha_visita.dart';
 import '../pantallas/mi_aviso.dart';
 import '../pantallas/mis_clientes.dart';
+import '../pantallas/proceso_devoluciones.dart';
 import '../pantallas/visor_imagenes.dart';
 import '../pantallas/abrir_chat.dart';
 import '../pantallas/asistencias.dart';

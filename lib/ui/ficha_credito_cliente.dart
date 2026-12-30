@@ -1,8 +1,15 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 
+import '../api/almacen_local.dart';
 import '../api/api.dart';
+import '../api/ficha_credito_offline.dart';
 import '../api/pdf_ficha_credito.dart';
+import '../estado/app_estado.dart';
 import '../modelos/fichas.dart' show cantidad, usd;
 import '../modelos/util.dart';
 import 'abrir_archivo.dart';
@@ -105,6 +112,8 @@ class FichaCreditoClienteTab extends StatefulWidget {
     required this.datosFicha,
     required this.alActualizar,
     this.alExportarPdf,
+    this.local,
+    this.usuarioId = 0,
   });
 
   final Api api;
@@ -122,6 +131,10 @@ class FichaCreditoClienteTab extends StatefulWidget {
 
   /// Hook opcional para pruebas: intercepta los bytes del PDF generado al pulsar Exportar/Ver PDF.
   final Future<void> Function(Uint8List bytes, String nombreArchivo, bool compartir)? alExportarPdf;
+
+  /// Almacén local e identificador de usuario opcionales para autoguardado de borrador y cola sin conexión.
+  final AlmacenLocal? local;
+  final int usuarioId;
 
   @override
   State<FichaCreditoClienteTab> createState() => _FichaCreditoClienteTabState();
@@ -153,9 +166,31 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
   List<Map<String, dynamic>> _aprobadores = const [];
 
   bool _editadoEnSesion = false;
+  bool _cargandoMapa = false;
   bool _guardando = false;
   bool _exportandoPdf = false;
   bool _propuestaAbierta = false;
+  Timer? _debounceBorrador;
+
+  int _resolverUid() {
+    if (widget.usuarioId > 0) return widget.usuarioId;
+    try {
+      final uidApp = context.read<AppEstado?>()?.arranque?.usuarioId ?? 0;
+      if (uidApp > 0) return uidApp;
+    } catch (_) {}
+    return widget.api.cacheOffline?.usuarioActual ?? 0;
+  }
+
+  AlmacenLocal? _resolverLocal() {
+    if (widget.local != null) return widget.local;
+    try {
+      final locApp = context.read<AppEstado?>()?.local;
+      if (locApp != null) return locApp;
+    } catch (_) {}
+    return widget.api.cacheOffline?.almacen;
+  }
+
+  String _claveBorrador(int uid) => 'u${uid}_borrador_ficha_credito_${widget.clienteId}';
 
   @override
   void initState() {
@@ -164,6 +199,7 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
     for (final c in _controladoresEscalares) {
       c.addListener(_alEditarCampo);
     }
+    unawaited(_restaurarBorradorSiExiste());
   }
 
   List<TextEditingController> get _controladoresEscalares => [
@@ -195,6 +231,7 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
 
   @override
   void dispose() {
+    _debounceBorrador?.cancel();
     for (final c in _controladoresEscalares) {
       c.removeListener(_alEditarCampo);
       c.dispose();
@@ -210,9 +247,60 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
     super.dispose();
   }
 
+  void _programarBorrador() {
+    if (!_puedeLlenar || _cargandoMapa) return;
+    final loc = _resolverLocal();
+    final uid = _resolverUid();
+    if (loc == null || uid <= 0) return;
+    _debounceBorrador?.cancel();
+    _debounceBorrador = Timer(const Duration(milliseconds: 450), () {
+      if (!mounted) return;
+      final payload = <String, dynamic>{
+        '_guardado': DateTime.now().toIso8601String(),
+        'ficha': _armarMapaActualParaPdf(),
+      };
+      unawaited(loc.guardar(_claveBorrador(uid), jsonEncode(payload)));
+    });
+  }
+
+  Future<void> _limpiarBorrador() async {
+    _debounceBorrador?.cancel();
+    final loc = _resolverLocal();
+    final uid = _resolverUid();
+    if (loc == null || uid <= 0) return;
+    try {
+      await loc.guardar(_claveBorrador(uid), '');
+    } catch (_) {}
+  }
+
+  Future<void> _restaurarBorradorSiExiste() async {
+    if (!_puedeLlenar) return;
+    final loc = _resolverLocal();
+    final uid = _resolverUid();
+    if (loc == null || uid <= 0) return;
+    try {
+      final raw = await loc.leer(_claveBorrador(uid));
+      if (raw == null || raw.isEmpty || !mounted || _editadoEnSesion) return;
+      final dec = jsonDecode(raw);
+      if (dec is! Map<String, dynamic>) return;
+      final ts = DateTime.tryParse(aTexto(dec['_guardado']));
+      if (ts == null || DateTime.now().difference(ts) > const Duration(days: 7)) {
+        await loc.guardar(_claveBorrador(uid), '');
+        return;
+      }
+      final fichaBorrador = aMapa(dec['ficha']);
+      if (fichaBorrador.isEmpty || !mounted || _editadoEnSesion) return;
+      setState(() {
+        _cargarDesdeMapa(fichaBorrador, inicial: false);
+        _editadoEnSesion = true;
+      });
+    } catch (_) {}
+  }
+
   void _alEditarCampo() {
-    if (!mounted) return;
+    if (!mounted || _cargandoMapa) return;
     setState(() => _editadoEnSesion = true);
+    _programarBorrador();
   }
 
   void _conectarRef(_RefComercialCtrls r) {
@@ -242,6 +330,15 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
   }
 
   void _cargarDesdeMapa(Map<String, dynamic> fc, {required bool inicial}) {
+    _cargandoMapa = true;
+    try {
+      _cargarDesdeMapaInterno(fc, inicial: inicial);
+    } finally {
+      _cargandoMapa = false;
+    }
+  }
+
+  void _cargarDesdeMapaInterno(Map<String, dynamic> fc, {required bool inicial}) {
     final hoy = DateTime.now();
     final hoyYmd = '${hoy.year}-${hoy.month.toString().padLeft(2, '0')}-${hoy.day.toString().padLeft(2, '0')}';
     _fecha = aTexto(fc['fecha']).trim().isNotEmpty ? aTexto(fc['fecha']).trim() : hoyYmd;
@@ -427,6 +524,7 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
       _fecha = '${elegida.year}-${elegida.month.toString().padLeft(2, '0')}-${elegida.day.toString().padLeft(2, '0')}';
       _editadoEnSesion = true;
     });
+    _programarBorrador();
   }
 
   void _agregarReferencia() {
@@ -437,6 +535,7 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
       _referencias.add(nueva);
       _editadoEnSesion = true;
     });
+    _programarBorrador();
   }
 
   void _quitarOLimpiarReferencia(int idx) {
@@ -451,6 +550,7 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
       }
       _editadoEnSesion = true;
     });
+    _programarBorrador();
   }
 
   void _agregarLineaPropuesta() {
@@ -462,6 +562,7 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
       _propuestaAbierta = true;
       _editadoEnSesion = true;
     });
+    _programarBorrador();
   }
 
   void _quitarOLimpiarPropuesta(int idx) {
@@ -476,6 +577,7 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
       }
       _editadoEnSesion = true;
     });
+    _programarBorrador();
   }
 
   Map<String, String> _construirCamposPost() {
@@ -531,14 +633,79 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
     return campos;
   }
 
+  Future<bool> _encolarFichaOffline(Map<String, String> camposPost) async {
+    final uid = _resolverUid();
+    final loc = _resolverLocal();
+    if (uid <= 0) return false;
+
+    final vivo = _evaluarEnVivo();
+    final nuevoEstado = <String, dynamic>{
+      'existe': true,
+      'completa': vivo.faltan.isEmpty,
+      'faltan': vivo.faltan,
+      'llenos': vivo.llenos,
+      'total': vivo.total,
+      'pendiente_offline': true,
+    };
+    final nuevaFicha = <String, dynamic>{
+      ..._armarMapaActualParaPdf(),
+      '_pendiente_offline': true,
+    };
+    final nomCliente = _razonSocial.text.trim().isNotEmpty
+        ? _razonSocial.text.trim()
+        : aTexto(aMapa(widget.datosFicha['cliente'])['nombre']);
+
+    await ColaFichaCreditoOffline.instancia.encolar(
+      usuarioId: uid,
+      clienteId: widget.clienteId,
+      clienteNombre: nomCliente,
+      camposPost: camposPost,
+      fichaMapa: nuevaFicha,
+      estadoMapa: nuevoEstado,
+      local: loc,
+    );
+    await _limpiarBorrador();
+    if (!mounted) return true;
+    _cargarDesdeMapa(nuevaFicha, inicial: false);
+    widget.alActualizar(
+      estado: nuevoEstado,
+      ficha: nuevaFicha,
+      credito: widget.datosFicha['ficha_credito_aprobado'] is Map
+          ? aMapa(widget.datosFicha['ficha_credito_aprobado'])
+          : null,
+    );
+    avisoCorto(
+      context,
+      'Ficha guardada sin conexión: se enviará sola al recuperar señal. Ya puedes exportar el PDF.',
+    );
+    return true;
+  }
+
   Future<void> _guardar() async {
     if (!_puedeLlenar || _guardando) return;
     FocusScope.of(context).unfocus();
+    final camposPost = _construirCamposPost();
     setState(() => _guardando = true);
     try {
+      // Si el cliente acaba de crearse offline (`idTemporal < 0`), se encola directo esperando su ID definitivo.
+      if (widget.clienteId < 0) {
+        final ok = await _encolarFichaOffline(camposPost);
+        if (!ok && mounted) {
+          avisoCorto(context, 'Sin conexión: no se pudo guardar la ficha de crédito.', mal: true);
+        }
+        return;
+      }
       final res = exigirExito(
-        await widget.api.post('/clientes/${widget.clienteId}/ficha-credito', _construirCamposPost()),
+        await widget.api.post('/clientes/${widget.clienteId}/ficha-credito', camposPost),
       );
+      await _limpiarBorrador();
+      final uid = _resolverUid();
+      if (uid > 0) {
+        final pend = ColaFichaCreditoOffline.instancia.pendienteEnMemoriaDeCliente(uid, widget.clienteId);
+        if (pend != null) {
+          await ColaFichaCreditoOffline.instancia.eliminar(uid, pend.clave, local: _resolverLocal());
+        }
+      }
       if (!mounted) return;
       final nuevoEstado = res['estado'] is Map ? aMapa(res['estado']) : _armarEstadoParaPdf();
       final nuevaFicha = res['ficha'] is Map ? aMapa(res['ficha']) : _armarMapaActualParaPdf();
@@ -553,6 +720,9 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
       final msg = aTexto(res['msg']).trim();
       avisoCorto(context, msg.isEmpty ? 'Ficha de crédito guardada.' : msg);
     } on ApiError catch (e) {
+      if (e.sinRed && await _encolarFichaOffline(camposPost)) {
+        return;
+      }
       if (!mounted) return;
       avisoCorto(
         context,
@@ -703,6 +873,7 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
     final estSrv = aMapa(widget.datosFicha['ficha_estado']);
     final existeGuardada = aBool(estSrv['existe']);
     final fcGuardada = aMapa(widget.datosFicha['ficha_credito']);
+    final enColaOffline = aBool(estSrv['pendiente_offline']) || aBool(fcGuardada['_pendiente_offline']);
     final actPor = aTexto(fcGuardada['actualizado_por']).trim();
     final actEn = aTexto(fcGuardada['actualizado_en']).trim();
     final imprimirUrl = aTexto(widget.datosFicha['ficha_imprimir_url']).trim();
@@ -868,6 +1039,34 @@ class _FichaCreditoClienteTabState extends State<FichaCreditoClienteTab> {
                   subtituloEstado,
                   style: TextStyle(fontSize: 12.8, height: 1.35, fontWeight: FontWeight.w500, color: tintaEstado),
                 ),
+                if (enColaOffline) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    key: const ValueKey('fc_pendiente_offline_badge'),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: pal.tarjeta.withValues(alpha: pal.nocturno ? 0.6 : 0.92),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: pal.oscuro(_ambar).withValues(alpha: 0.45)),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.cloud_upload_outlined, size: 16, color: pal.oscuro(_ambar)),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            'Guardada sin conexión · se enviará sola al volver la señal',
+                            style: TextStyle(
+                              fontSize: 11.8,
+                              fontWeight: FontWeight.w700,
+                              color: pal.oscuro(_ambar),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 if (!completa && !sinLlenar && faltan.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   Wrap(

@@ -69,6 +69,34 @@ String _subtitulo(Map<String, dynamic> d) => [
       txt(d, 'estado_label'),
     ].where((x) => x.isNotEmpty).join(' · ');
 
+/// Abre la hoja nativa de una devolución o reembolso por su [id] (desde notificaciones, franja del pedido o enlaces).
+Future<bool?> abrirProcesoDevolucion(
+  BuildContext context,
+  Api api, {
+  required int id,
+  Map<String, dynamic>? devolucion,
+  int maxFotos = 5,
+  int maxFotosFactura = 3,
+  Future<QuienAutoriza?> Function(BuildContext context, int devolucionId)? identificar,
+}) {
+  final base = <String, dynamic>{
+    'id': id,
+    'folio': 'Devolución #$id',
+    if (devolucion != null) ...devolucion,
+  };
+  return Navigator.of(context).push<bool>(
+    MaterialPageRoute<bool>(
+      builder: (_) => ProcesoDevolucionPantalla(
+        api: api,
+        devolucion: base,
+        maxFotos: maxFotos > 0 ? maxFotos : 5,
+        maxFotosFactura: maxFotosFactura > 0 ? maxFotosFactura : 3,
+        identificar: identificar,
+      ),
+    ),
+  );
+}
+
 /// La lista de las devoluciones: cuatro pestañas —por verificar, por aprobar, por procesar y hechas—, la búsqueda y el
 /// filtro de fecha del proceso, de 40 en 40, y cada una con el botón del paso que le toca a quien mira.
 class ProcesoDevolucionesPantalla extends StatefulWidget {
@@ -818,7 +846,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
         _Historial(eventos: aListaDeMapas(d['historial']), esTienda: aBool(d['es_de_tienda'])),
         if (url.isNotEmpty)
           OutlinedButton.icon(
-            onPressed: () => abrirEnlace(context, url),
+            onPressed: () => abrirEnlace(context, url, forzarNavegador: true),
             icon: const Icon(Icons.open_in_new_rounded, size: 18),
             label: const Text('Abrir en el sistema'),
           ),
@@ -852,7 +880,7 @@ class _ProcesoDevolucionPantallaState extends State<ProcesoDevolucionPantalla> {
         _Boton(
           texto: _textoHacer['desembolsar']!,
           color: const Color(0xFF16A34A),
-          alTocar: url.isEmpty ? null : () => abrirEnlace(context, url),
+          alTocar: url.isEmpty ? null : () => abrirEnlace(context, url, forzarNavegador: true),
         )
       else if (principal.isNotEmpty)
         _Boton(texto: _etiquetaBotonPaso(principal, _datos), color: const Color(0xFF16A34A), alTocar: () => _hacerPaso(principal)),

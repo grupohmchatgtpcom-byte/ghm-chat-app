@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -8,6 +10,7 @@ import '../ui/ficha_comun.dart';
 import '../ui/flujo_caja_ui.dart';
 import 'agenda.dart';
 import 'planificacion_diaria.dart';
+import 'planificacion_diaria_plantillas.dart';
 import 'ubicaciones_panel_hojas.dart' show UbicAvatarUsuario, ubicNormalizar;
 
 const _pdiTeal = Color(0xFF0F766E);
@@ -173,7 +176,7 @@ Future<void> abrirDetallePlanificacionDesdeFicha(
   if (cambio) alCambiar?.call();
 }
 
-enum _TabPlan { dia, asignados }
+enum _TabPlan { dia, asignados, plantillas }
 
 /// Dashboard nativo «Planificación diaria» en Mi panel (Apple HIG + Liquid Glass).
 class PlanificacionDiariaPanelPantalla extends StatefulWidget {
@@ -195,6 +198,7 @@ class PlanificacionDiariaPanelPantalla extends StatefulWidget {
 class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPanelPantalla> {
   final _buscDiaCtrl = TextEditingController();
   final _buscAsigCtrl = TextEditingController();
+  final _buscPlantCtrl = TextEditingController();
 
   _TabPlan _tab = _TabPlan.dia;
   bool _cargando = true;
@@ -205,7 +209,10 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
   int? _filtroSede;
   String _filtroAsigModo = 'todos';
   int? _filtroAsigSede;
+  int? _filtroPlantSede;
   int _ocupadoAsigId = 0;
+  int _confirmEliminarPlantId = 0;
+  int _eliminandoPlantId = 0;
   bool _abrioRegistroInicial = false;
 
   @override
@@ -218,6 +225,7 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
   void dispose() {
     _buscDiaCtrl.dispose();
     _buscAsigCtrl.dispose();
+    _buscPlantCtrl.dispose();
     super.dispose();
   }
 
@@ -339,6 +347,62 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
     }
   }
 
+  Future<void> _abrirEditorPlantillaPanel(PlantillaBorradorInicial inicial) async {
+    final puedeGestionar = aBool(_datos['puede_gestionar']);
+    final ubics = aListaDeMapas(_datos['ubicaciones']);
+    await abrirEditorPlantillaPlan(
+      context,
+      api: widget.api,
+      todasUbicaciones: ubics,
+      puedeGestionar: puedeGestionar,
+      inicial: inicial,
+      alMensaje: (msg) {
+        if (mounted) _avisar(msg);
+      },
+      alSincronizar: ({
+        required plantillas,
+        required plantillasDashboard,
+        plantillaGuardada,
+        eliminadaId,
+      }) {
+        if (!mounted) return;
+        setState(() {
+          _datos = {
+            ..._datos,
+            'plantillas': plantillasDashboard.isNotEmpty ? plantillasDashboard : plantillas,
+          };
+          if (eliminadaId != null && _confirmEliminarPlantId == eliminadaId) {
+            _confirmEliminarPlantId = 0;
+          }
+        });
+      },
+    );
+  }
+
+  Future<void> _eliminarPlantillaPanel(int id) async {
+    if (id <= 0 || _eliminandoPlantId != 0) return;
+    HapticFeedback.selectionClick();
+    setState(() => _eliminandoPlantId = id);
+    try {
+      final res = exigirExito(await widget.api.postJson('/planificacion-diaria/plantillas/$id/eliminar', const {}));
+      if (!mounted) return;
+      final nuevasDash = aListaDeMapas(res['plantillas_dashboard']);
+      final nuevas = nuevasDash.isNotEmpty ? nuevasDash : aListaDeMapas(res['plantillas']);
+      setState(() {
+        _datos = {..._datos, 'plantillas': nuevas};
+        _confirmEliminarPlantId = 0;
+      });
+      _avisar(txt(res, 'msg').isEmpty ? 'Plantilla eliminada.' : txt(res, 'msg'));
+    } on ApiError catch (e) {
+      if (mounted) {
+        setState(() => _confirmEliminarPlantId = 0);
+        _avisar(e.sinRed ? e.avisoCorto : e.mensaje, error: true);
+      }
+    } finally {
+      if (mounted) setState(() => _eliminandoPlantId = 0);
+    }
+  }
+
   void _avisar(String msg, {bool error = false}) {
     final m = ScaffoldMessenger.maybeOf(context);
     if (m == null) return;
@@ -362,6 +426,9 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
         : (fechaStr.length >= 10 ? '${fechaStr.substring(8, 10)}/${fechaStr.substring(5, 7)}' : 'Fecha');
     final subFecha = _datos.isEmpty ? 'Cargando…' : '${esHoy ? 'Hoy · ' : ''}${txt(_datos, 'fecha_etiqueta')}';
     final asigTotal = aInt(aMapa(_datos['resumen'])['asignados']);
+    final plantillas = normalizarPlantillasPlan(_datos['plantillas'], puedeGestionar: puedeGestionar);
+    final plantTotal = plantillas.length;
+    final altoContraste = MediaQuery.highContrastOf(context);
 
     return Scaffold(
       backgroundColor: p.bg,
@@ -460,71 +527,113 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
                           )
                         : RefreshIndicator(
                             onRefresh: () => _cargarDatos(fecha: txt(_datos, 'fecha')),
-                            child: _tab == _TabPlan.dia
-                                ? _construirVistaDia(p, accent)
-                                : _construirVistaAsignados(p, accent),
+                            child: switch (_tab) {
+                              _TabPlan.dia => _construirVistaDia(p, accent),
+                              _TabPlan.asignados => _construirVistaAsignados(p, accent),
+                              _TabPlan.plantillas => _construirVistaPlantillas(p, accent, plantillas, puedeGestionar),
+                            },
                           ),
               ),
             ],
           ),
           if (_datos.isNotEmpty)
             Positioned(
-              left: 16,
-              right: 16,
+              left: 12,
+              right: 12,
               bottom: MediaQuery.paddingOf(context).bottom + 14,
-              child: Center(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (puedeGestionar) ...[
-                      Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: p.glass,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: p.glassBorder),
-                          boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 20, offset: const Offset(0, 8))],
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            _dockTab(p, label: 'Día', activo: _tab == _TabPlan.dia, onTap: () => setState(() => _tab = _TabPlan.dia)),
-                            const SizedBox(width: 4),
-                            _dockTab(
-                              p,
-                              key: const Key('pdi_tab_asignados'),
-                              label: 'Asignados · $asigTotal',
-                              activo: _tab == _TabPlan.asignados,
-                              onTap: () => setState(() => _tab = _TabPlan.asignados),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final fabCompacto = puedeGestionar && box.maxWidth < 420;
+                  return Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (puedeGestionar) ...[
+                          Flexible(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.14), blurRadius: 20, offset: const Offset(0, 8))],
+                              ),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(999),
+                                child: BackdropFilter(
+                                  filter: altoContraste ? ImageFilter.blur() : ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                                  child: Container(
+                                    padding: const EdgeInsets.all(4),
+                                    decoration: BoxDecoration(
+                                      color: altoContraste ? p.card : p.glass,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(color: p.glassBorder),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Flexible(
+                                          child: _dockTab(p, label: 'Día', activo: _tab == _TabPlan.dia, onTap: () => setState(() => _tab = _TabPlan.dia)),
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Flexible(
+                                          child: _dockTab(
+                                            p,
+                                            key: const Key('pdi_tab_asignados'),
+                                            label: 'Asignados · $asigTotal',
+                                            activo: _tab == _TabPlan.asignados,
+                                            onTap: () => setState(() => _tab = _TabPlan.asignados),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Flexible(
+                                          child: _dockTab(
+                                            p,
+                                            key: const Key('pdi_tab_plantillas'),
+                                            label: 'Plantillas · $plantTotal',
+                                            activo: _tab == _TabPlan.plantillas,
+                                            onTap: () => setState(() => _tab = _TabPlan.plantillas),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
-                          ],
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Semantics(
+                          button: true,
+                          label: 'Planificar',
+                          child: FcToque(
+                            alTocar: () => _abrirNuevaPlanificacion(),
+                            child: Container(
+                              key: const Key('pdi_btn_planificar_fab'),
+                              width: fabCompacto ? 48 : null,
+                              height: 48,
+                              padding: fabCompacto ? EdgeInsets.zero : const EdgeInsets.symmetric(horizontal: 18),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: accent,
+                                borderRadius: BorderRadius.circular(999),
+                                boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.34), blurRadius: 16, offset: const Offset(0, 6))],
+                              ),
+                              child: fabCompacto
+                                  ? const Icon(Icons.add_rounded, size: 23, color: Colors.white)
+                                  : const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.add_rounded, size: 19, color: Colors.white),
+                                        SizedBox(width: 5),
+                                        Text('Planificar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
+                                      ],
+                                    ),
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    FcToque(
-                      alTocar: () => _abrirNuevaPlanificacion(),
-                      child: Container(
-                        key: const Key('pdi_btn_planificar_fab'),
-                        height: 48,
-                        padding: const EdgeInsets.symmetric(horizontal: 18),
-                        decoration: BoxDecoration(
-                          color: accent,
-                          borderRadius: BorderRadius.circular(999),
-                          boxShadow: [BoxShadow(color: accent.withValues(alpha: 0.34), blurRadius: 16, offset: const Offset(0, 6))],
-                        ),
-                        child: const Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.add_rounded, size: 19, color: Colors.white),
-                            SizedBox(width: 5),
-                            Text('Planificar', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: Colors.white)),
-                          ],
-                        ),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
+                  );
+                },
               ),
             ),
         ],
@@ -543,19 +652,23 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOutCubic,
         height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 11.5),
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: activo ? p.label : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
         ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w800,
-            color: activo ? p.bg : p.label2,
-            fontFeatures: fcTabular,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w800,
+              color: activo ? p.bg : p.label2,
+              fontFeatures: fcTabular,
+            ),
           ),
         ),
       ),
@@ -1191,6 +1304,196 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
           ),
         ],
       ),
+    );
+  }
+
+  Widget _construirVistaPlantillas(
+    FcPaleta p,
+    Color accent,
+    List<Map<String, dynamic>> plantillas,
+    bool puedeGestionar,
+  ) {
+    final ubics = aListaDeMapas(_datos['ubicaciones']);
+    final q = ubicNormalizar(_buscPlantCtrl.text);
+
+    final filtradas = plantillas.where((pl) {
+      final esComp = pl['es_compartida'] != false;
+      final lid = aInt(pl['location_id']);
+      if (_filtroPlantSede != null) {
+        if (_filtroPlantSede == 0 && (!esComp || lid > 0)) return false;
+        if (_filtroPlantSede == -1 && esComp) return false;
+        if (_filtroPlantSede! > 0 && (!esComp || lid != _filtroPlantSede)) return false;
+      }
+      if (q.isNotEmpty) {
+        final tareasTxt = tareasDePlantilla(pl).join(' ');
+        final bolsa = ubicNormalizar('${txt(pl, 'nombre')} ${txt(pl, 'descripcion')} ${txt(pl, 'ubicacion_nombre')} $tareasTxt');
+        if (!bolsa.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
+    return ListView(
+      padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.paddingOf(context).bottom + 92),
+      children: [
+        FcGrupo(
+          padding: const EdgeInsets.all(15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Plantillas reutilizables', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: p.label)),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Estandariza las actividades operativas generales o por sede para que el equipo las cargue en un toque.',
+                          style: TextStyle(fontSize: 13, color: p.label2, height: 1.35),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              FcToque(
+                alTocar: () => _abrirEditorPlantillaPanel(
+                  PlantillaBorradorInicial(esCompartida: puedeGestionar),
+                ),
+                child: Container(
+                  key: const Key('pdi_panel_nueva_plantilla'),
+                  height: 42,
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.add_rounded, size: 19, color: Colors.white),
+                      SizedBox(width: 5),
+                      Text('Nueva plantilla', style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Colors.white)),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        FcGrupo(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  key: const Key('pdi_panel_busc_plantillas'),
+                  controller: _buscPlantCtrl,
+                  onChanged: (_) => setState(() {}),
+                  style: TextStyle(fontSize: 14, color: p.label),
+                  decoration: InputDecoration(
+                    hintText: 'Buscar por nombre o actividad…',
+                    hintStyle: TextStyle(fontSize: 13.5, color: p.label3),
+                    prefixIcon: Icon(Icons.search_rounded, size: 18, color: p.label2),
+                    suffixIcon: _buscPlantCtrl.text.isEmpty
+                        ? null
+                        : IconButton(
+                            onPressed: () => setState(() => _buscPlantCtrl.clear()),
+                            icon: Icon(Icons.cancel_rounded, size: 18, color: p.label3),
+                          ),
+                    isDense: true,
+                    filled: true,
+                    fillColor: p.bg,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                constraints: const BoxConstraints(maxWidth: 150),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(color: p.bg, borderRadius: BorderRadius.circular(12)),
+                child: DropdownButtonHideUnderline(
+                  child: DropdownButton<int?>(
+                    value: (_filtroPlantSede == null ||
+                            _filtroPlantSede == 0 ||
+                            _filtroPlantSede == -1 ||
+                            ubics.any((u) => aInt(u['id']) == _filtroPlantSede))
+                        ? _filtroPlantSede
+                        : null,
+                    isExpanded: true,
+                    dropdownColor: p.card,
+                    style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.label),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('Todas las sedes', overflow: TextOverflow.ellipsis)),
+                      const DropdownMenuItem<int?>(value: 0, child: Text('Generales', overflow: TextOverflow.ellipsis)),
+                      for (final u in ubics)
+                        DropdownMenuItem<int?>(value: aInt(u['id']), child: Text(txt(u, 'nombre'), overflow: TextOverflow.ellipsis)),
+                      const DropdownMenuItem<int?>(value: -1, child: Text('Personales', overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => setState(() => _filtroPlantSede = v),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        if (filtradas.isEmpty)
+          FcGrupo(
+            padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+            child: Column(
+              children: [
+                Icon(Icons.layers_clear_outlined, size: 34, color: p.label3),
+                const SizedBox(height: 8),
+                Text(
+                  plantillas.isEmpty ? 'Aún no hay plantillas creadas' : 'Sin plantillas para ese filtro',
+                  style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: p.label),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  plantillas.isEmpty
+                      ? 'Usa + Nueva plantilla arriba para crear el primer formato reutilizable.'
+                      : 'Prueba con otra búsqueda o filtro de sede.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: p.label2),
+                ),
+              ],
+            ),
+          )
+        else
+          for (final pl in filtradas) ...[
+            TarjetaPlantillaPlan(
+              plantilla: pl,
+              todasUbicaciones: ubics,
+              alDuplicar: () => _abrirEditorPlantillaPanel(
+                PlantillaBorradorInicial.desdeMapa(pl, puedeGestionar: puedeGestionar, duplicar: true),
+              ),
+              alEditar: ((aBool(pl['puede_editar']) || puedeGestionar) && aInt(pl['id']) > 0)
+                  ? () => _abrirEditorPlantillaPanel(
+                        PlantillaBorradorInicial.desdeMapa(pl, puedeGestionar: puedeGestionar),
+                      )
+                  : null,
+              alPedirEliminar: ((aBool(pl['puede_editar']) || puedeGestionar) && aInt(pl['id']) > 0)
+                  ? () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _confirmEliminarPlantId = aInt(pl['id']));
+                    }
+                  : null,
+              confirmandoEliminar: _confirmEliminarPlantId == aInt(pl['id']),
+              eliminando: _eliminandoPlantId == aInt(pl['id']),
+              alCancelarEliminar: () => setState(() => _confirmEliminarPlantId = 0),
+              alConfirmarEliminar: () => _eliminarPlantillaPanel(aInt(pl['id'])),
+            ),
+            const SizedBox(height: 10),
+          ],
+      ],
     );
   }
 
