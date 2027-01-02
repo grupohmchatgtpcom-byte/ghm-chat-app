@@ -7,6 +7,7 @@ import '../api/api.dart';
 import '../api/cache_offline.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart' show BannerDatosOffline, avisoCorto, txt;
+import '../ui/flujo_caja_iconos.dart';
 import '../ui/flujo_caja_ui.dart';
 import 'egresos.dart';
 import 'flujo_caja_hojas.dart';
@@ -919,12 +920,14 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
           ),
           const SizedBox(height: 12),
 
-          // Tabs de grupo: Bancos / Efec. ($) | Bancos / Efec. (Bs) | Del período
+          // Tabs de grupo estilo Rial / Ruvi: Dólares ($) | Bolívares (Bs) | Otros · Período
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
               children: [
                 _TabGrupoCanal(
+                  key: const ValueKey('tab_grupo_usd'),
+                  grupo: 'usd',
                   titulo: 'Bancos / Efec. (\$)',
                   valor: fcUsd(aNum(r['total_disponible_usd'])),
                   activo: _grupoCanal == 'usd',
@@ -932,6 +935,8 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
                 ),
                 const SizedBox(width: 8),
                 _TabGrupoCanal(
+                  key: const ValueKey('tab_grupo_bs'),
+                  grupo: 'bs',
                   titulo: 'Bancos / Efec. (Bs)',
                   valor: fcBs(aNum(r['total_disponible_bs'])),
                   activo: _grupoCanal == 'bs',
@@ -939,7 +944,9 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
                 ),
                 const SizedBox(width: 8),
                 _TabGrupoCanal(
-                  titulo: 'Del período',
+                  key: const ValueKey('tab_grupo_otros'),
+                  grupo: 'referencia',
+                  titulo: 'Otros · Período',
                   valor: '${cantRef > 0 ? cantRef : 5} canales',
                   activo: _grupoCanal == 'referencia',
                   alTocar: () => setState(() => _grupoCanal = 'referencia'),
@@ -1242,6 +1249,7 @@ class _FlujoCajaPantallaState extends State<FlujoCajaPantalla> {
               children: [
                 if (_canal.isNotEmpty)
                   _ChipFiltroActivo(
+                    icono: FcIconoBanco.deNombre(nombreCanalActivo, slug: _canal, size: 17),
                     etiqueta: 'Canal: $nombreCanalActivo',
                     alQuitar: () {
                       setState(() {
@@ -1499,12 +1507,15 @@ class _FilaCierreDiario extends StatelessWidget {
 
 class _TabGrupoCanal extends StatelessWidget {
   const _TabGrupoCanal({
+    super.key,
+    required this.grupo,
     required this.titulo,
     required this.valor,
     required this.activo,
     required this.alTocar,
   });
 
+  final String grupo;
   final String titulo;
   final String valor;
   final bool activo;
@@ -1516,20 +1527,42 @@ class _TabGrupoCanal extends StatelessWidget {
     return FcToque(
       alTocar: alTocar,
       child: Container(
-        constraints: const BoxConstraints(minWidth: 112),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        constraints: const BoxConstraints(minWidth: 124),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8.5),
         decoration: BoxDecoration(
           color: activo ? p.label : p.card2,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: activo ? p.label : p.sep),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Text(titulo, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: activo ? p.bg.withValues(alpha: 0.78) : p.label2)),
-            const SizedBox(height: 2),
-            Text(valor, style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: activo ? p.bg : p.label, fontFeatures: fcTabular)),
+            FcIconoGrupoMoneda(grupo: grupo, size: 30, activo: activo),
+            const SizedBox(width: 9),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  titulo,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: activo ? p.bg.withValues(alpha: 0.80) : p.label2,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  valor,
+                  style: TextStyle(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: activo ? p.bg : p.label,
+                    fontFeatures: fcTabular,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -1562,7 +1595,7 @@ class _TarjetaCanal extends StatelessWidget {
     return FcToque(
       alTocar: alTocar,
       child: Container(
-        padding: const EdgeInsets.all(11),
+        padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
           color: activo ? p.label : p.card2,
           borderRadius: BorderRadius.circular(16),
@@ -1573,17 +1606,10 @@ class _TarjetaCanal extends StatelessWidget {
           children: [
             Row(
               children: [
-                Expanded(
-                  child: Text(
-                    txt(canal, 'nombre'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: activo ? p.bg.withValues(alpha: 0.8) : p.label2),
-                  ),
-                ),
-                const SizedBox(width: 4),
+                FcIconoBanco.deCanal(canal, size: 34, activo: activo),
+                const Spacer(),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                   decoration: BoxDecoration(
                     color: activo ? p.bg.withValues(alpha: 0.16) : p.fill,
                     borderRadius: BorderRadius.circular(999),
@@ -1595,7 +1621,18 @@ class _TarjetaCanal extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 5),
+            const SizedBox(height: 9),
+            Text(
+              txt(canal, 'nombre'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: activo ? p.bg.withValues(alpha: 0.84) : p.label2,
+              ),
+            ),
+            const SizedBox(height: 3),
             Text(
               valTxt,
               maxLines: 1,
@@ -1603,6 +1640,7 @@ class _TarjetaCanal extends StatelessWidget {
               style: TextStyle(
                 fontSize: 16.5,
                 fontWeight: FontWeight.w800,
+                letterSpacing: -0.25,
                 color: activo ? p.bg : (saldo < -0.004 ? p.redInk : p.label),
                 fontFeatures: fcTabular,
               ),
@@ -1662,10 +1700,11 @@ class _TarjetaCanal extends StatelessWidget {
 }
 
 class _ChipFiltroActivo extends StatelessWidget {
-  const _ChipFiltroActivo({required this.etiqueta, required this.alQuitar});
+  const _ChipFiltroActivo({required this.etiqueta, required this.alQuitar, this.icono});
 
   final String etiqueta;
   final VoidCallback alQuitar;
+  final Widget? icono;
 
   @override
   Widget build(BuildContext context) {
@@ -1678,7 +1717,18 @@ class _ChipFiltroActivo extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(etiqueta, style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.tint)),
+            if (icono != null) ...[
+              icono!,
+              const SizedBox(width: 6),
+            ],
+            Flexible(
+              child: Text(
+                etiqueta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: p.tint),
+              ),
+            ),
             const SizedBox(width: 4),
             Icon(Icons.close_rounded, size: 15, color: p.tint),
           ],
@@ -1757,10 +1807,27 @@ class _FilaMovimiento extends StatelessWidget {
                     children: [
                       if (tipoRetiro.isNotEmpty && tipoRetiro != 'egreso')
                         _EtiquetaMini(txt(mov, 'tipo_label'), p.fill, p.label2),
-                      Text(
-                        txt(mov, 'canal_nombre'),
-                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.label2),
-                      ),
+                      if (txt(mov, 'canal_nombre').isNotEmpty)
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            FcIconoBanco.deNombre(
+                              txt(mov, 'banco').isNotEmpty ? txt(mov, 'banco') : txt(mov, 'canal_nombre'),
+                              formaPago: txt(mov, 'forma_pago_label'),
+                              moneda: txt(mov, 'canal_moneda'),
+                              size: 16,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                txt(mov, 'canal_nombre'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: p.label2),
+                              ),
+                            ),
+                          ],
+                        ),
                       if (txt(mov, 'categoria').isNotEmpty)
                         Row(
                           mainAxisSize: MainAxisSize.min,

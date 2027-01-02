@@ -54,6 +54,8 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
     this.esAdmin = false,
   })  : _escucharRed = escucharRed ?? observarCicloDeVida,
         cola = ColaEnvio(api, local, miId) {
+    instanciaActiva = this;
+    AgendaOffline.alSincronizarPlanificacion = sondearActivo;
     if (observarCicloDeVida) {
       WidgetsBinding.instance.addObserver(this);
       RedTelefono.instancia.iniciarEscucha();
@@ -83,6 +85,18 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
           _avisar();
         };
       _toques = _tr!.toques.listen(_alToque);
+    }
+  }
+
+  /// Referencia activa a la sesión actual de chats para que pantallas empujadas encima del `Navigator`
+  /// (p. ej. `Mi agenda` o el tablero de `Planificación diaria`) disparen un sondeo incremental inmediato.
+  static ChatsEstado? instanciaActiva;
+
+  /// Dispara en segundo plano el sondeo incremental del chat activo (`editados` / `cambiosDesde`).
+  static void sondearActivo() {
+    final inst = instanciaActiva;
+    if (inst != null && !inst._cerrado) {
+      unawaited(inst.sondear());
     }
   }
 
@@ -954,6 +968,12 @@ class ChatsEstado extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void dispose() {
     _cerrado = true;
+    if (identical(instanciaActiva, this)) {
+      instanciaActiva = null;
+      if (identical(AgendaOffline.alSincronizarPlanificacion, sondearActivo)) {
+        AgendaOffline.alSincronizarPlanificacion = null;
+      }
+    }
     _timer?.cancel();
     _debounceRed?.cancel();
     _repaso?.cancel();

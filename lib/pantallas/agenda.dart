@@ -8,9 +8,25 @@ import '../api/agenda_offline.dart';
 import '../api/api.dart';
 import '../api/notebook_offline.dart';
 import '../estado/app_estado.dart';
+import '../estado/chats_estado.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart' show BannerDatosOffline, avisoCorto;
 import 'notebook_agenda.dart';
+
+/// Dispara en segundo plano el refresco/sondeo del chat cuando se guarda o completa una entrada vinculada a Planificación diaria.
+void _refrescarChatSiEsPlanificacion(BuildContext context, EntradaAgenda? entrada, {EntradaAgenda? previa}) {
+  final aplica = (entrada?.esDePlanificacionDiaria ?? false) || (previa?.esDePlanificacionDiaria ?? false);
+  if (!aplica || (entrada?.pendienteSync ?? false)) return;
+  ChatsEstado? chats;
+  try {
+    chats = Provider.of<ChatsEstado?>(context, listen: false);
+  } catch (_) {}
+  if (chats != null) {
+    unawaited(chats.sondear());
+  } else {
+    ChatsEstado.sondearActivo();
+  }
+}
 
 /// Convierte una hora canónica 24h (`HH:mm`) a formato legible 12h con AM/PM (`9:00 AM`, `2:30 PM`).
 String formatearHora12hAgenda(String hm) {
@@ -432,7 +448,7 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
     HapticFeedback.lightImpact();
     final app = context.read<AppEstado>();
     try {
-      await AgendaOffline.instancia.alternarCompletada(
+      final act = await AgendaOffline.instancia.alternarCompletada(
         app.api,
         _uid,
         e.id,
@@ -440,7 +456,10 @@ class _AgendaPantallaState extends State<AgendaPantalla> {
         local: app.local,
       );
       final pkg = await AgendaOffline.instancia.leerPaquete(_uid);
-      if (mounted) _aplicarPaquete(pkg);
+      if (mounted) {
+        _aplicarPaquete(pkg);
+        _refrescarChatSiEsPlanificacion(context, act, previa: e);
+      }
     } on ApiError catch (err) {
       if (mounted) avisoCorto(context, err.mensaje, mal: true);
     }
@@ -2020,7 +2039,11 @@ class _HojaDetalleAgendaState extends State<_HojaDetalleAgenda> {
         subtareaId: subtareaId,
         local: app.local,
       );
-      if (mounted && act != null) setState(() => _entrada = act);
+      if (mounted && act != null) {
+        final previa = _entrada;
+        setState(() => _entrada = act);
+        _refrescarChatSiEsPlanificacion(context, act, previa: previa);
+      }
     } on ApiError catch (e) {
       if (mounted) avisoCorto(context, e.mensaje, mal: true);
     } finally {
@@ -2173,6 +2196,11 @@ class _HojaDetalleAgendaState extends State<_HojaDetalleAgenda> {
                   ),
                 if (e.repeticion != 'ninguna')
                   _ChipDetalleMeta(tema: t, texto: '↻ ${e.repeticion}'),
+                for (final et in e.etiquetas)
+                  _ChipDetalleMeta(
+                    tema: t,
+                    texto: '${et.toLowerCase().contains('planificaci') ? '📋' : '🏷️'} $et',
+                  ),
                 if (e.pendienteSync)
                   _ChipDetalleMeta(tema: t, texto: '⏳ Pendiente de sincronizar'),
               ],
@@ -2575,6 +2603,7 @@ class _TarjetaEntradaAgenda extends StatelessWidget {
                 if (entrada.ubicacion.isNotEmpty ||
                     entrada.alertas.isNotEmpty ||
                     entrada.repeticion != 'ninguna' ||
+                    entrada.etiquetas.isNotEmpty ||
                     entrada.participantes.isNotEmpty ||
                     entrada.pendienteSync ||
                     !entrada.esMia)
@@ -2587,6 +2616,11 @@ class _TarjetaEntradaAgenda extends StatelessWidget {
                             spacing: 6,
                             runSpacing: 5,
                             children: [
+                              for (final et in entrada.etiquetas)
+                                _PastillaMetaTarjeta(
+                                  texto: '${et.toLowerCase().contains('planificaci') ? '📋' : '🏷️'} $et',
+                                  tono: tono,
+                                ),
                               if (entrada.ubicacion.isNotEmpty)
                                 _PastillaMetaTarjeta(texto: '📍 ${entrada.ubicacion}', tono: tono),
                               if (entrada.alertas.isNotEmpty)
@@ -3114,7 +3148,10 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
         uid,
         {
           if (widget.entrada != null) 'id': widget.entrada!.id,
-          if (widget.entrada?.clienteUuid != null) 'cliente_uuid': widget.entrada!.clienteUuid,
+          if (widget.entrada?.clienteUuid != null && widget.entrada!.clienteUuid!.isNotEmpty)
+            'cliente_uuid': widget.entrada!.clienteUuid,
+          if (widget.entrada != null && widget.entrada!.etiquetas.isNotEmpty)
+            'etiquetas': widget.entrada!.etiquetas,
           'tipo': _tipo,
           'titulo': titulo,
           'descripcion': _descCtrl.text.trim(),
@@ -3133,6 +3170,7 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
         local: app.local,
       );
       if (!mounted) return;
+      _refrescarChatSiEsPlanificacion(context, entrada, previa: widget.entrada);
       avisoCorto(
         context,
         entrada.pendienteSync
@@ -3179,11 +3217,13 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
 
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: Container(
-        decoration: BoxDecoration(
-          color: t.superficie,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-        ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.90),
+        child: Container(
+          decoration: BoxDecoration(
+            color: t.superficie,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+          ),
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
           child: Column(
@@ -3617,41 +3657,50 @@ class _HojaEditarAgendaState extends State<_HojaEditarAgenda> {
                 ],
               ],
               const SizedBox(height: 14),
-              Row(
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
                   FilterChip(
                     label: const Text('📌 Fijar'),
                     selected: _fijada,
                     onSelected: soloLecturaRaiz ? null : (v) => setState(() => _fijada = v),
                   ),
-                  const Spacer(),
-                  if (widget.entrada != null)
-                    TextButton(
-                      onPressed: _guardando ? null : _eliminar,
-                      child: Text(
-                        soloLecturaRaiz ? 'Salir' : 'Eliminar',
-                        style: const TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                  if (!soloLecturaRaiz) ...[
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      key: const ValueKey('agenda_btn_guardar'),
-                      onPressed: _guardando ? null : _guardar,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: t.acento,
-                        foregroundColor: t.acentoTinta,
-                        minimumSize: const Size(110, 46),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      ),
-                      child: Text(_guardando ? 'Guardando…' : 'Guardar', style: const TextStyle(fontWeight: FontWeight.w800)),
-                    ),
-                  ],
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.entrada != null)
+                        TextButton(
+                          onPressed: _guardando ? null : _eliminar,
+                          child: Text(
+                            soloLecturaRaiz ? 'Salir' : 'Eliminar',
+                            style: const TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      if (!soloLecturaRaiz) ...[
+                        const SizedBox(width: 6),
+                        FilledButton(
+                          key: const ValueKey('agenda_btn_guardar'),
+                          onPressed: _guardando ? null : _guardar,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: t.acento,
+                            foregroundColor: t.acentoTinta,
+                            minimumSize: const Size(104, 46),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                          child: Text(_guardando ? 'Guardando…' : 'Guardar', style: const TextStyle(fontWeight: FontWeight.w800)),
+                        ),
+                      ],
+                    ],
+                  ),
                 ],
               ),
             ],
           ),
         ),
+      ),
       ),
     );
   }

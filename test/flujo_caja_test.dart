@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:chat_ghm/api/api.dart';
 import 'package:chat_ghm/pantallas/flujo_caja.dart';
 import 'package:chat_ghm/ui/apariencia.dart';
+import 'package:chat_ghm/ui/flujo_caja_iconos.dart';
 import 'package:chat_ghm/ui/flujo_caja_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -524,6 +525,63 @@ void main() {
     // Desplazar hasta abajo verificando que canales, categorías y movimientos tampoco desbordan
     await tester.drag(find.byType(ListView).first, const Offset(0, -600));
     await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  test('6. fcResolverMarcaBanco identifica bancos por slug, nombre y código SUDEBAN', () {
+    expect(fcResolverMarcaBanco(slug: 'dolarEfectivo'), FcMarcaBanco.efectivoUsd);
+    expect(fcResolverMarcaBanco(slug: 'bsEfectivo'), FcMarcaBanco.efectivoBs);
+    expect(fcResolverMarcaBanco(slug: 'zelle'), FcMarcaBanco.zelle);
+    expect(fcResolverMarcaBanco(slug: 'binance'), FcMarcaBanco.binance);
+    expect(fcResolverMarcaBanco(slug: 'banescoPanama'), FcMarcaBanco.banescoPanama);
+    expect(fcResolverMarcaBanco(slug: 'banescoVzla'), FcMarcaBanco.banesco);
+    expect(fcResolverMarcaBanco(slug: 'bdv'), FcMarcaBanco.bdv);
+    expect(fcResolverMarcaBanco(slug: 'cashea'), FcMarcaBanco.cashea);
+    expect(fcResolverMarcaBanco(nombre: 'Cuenta Principal', numeroCuenta: '0105-0011-2233'), FcMarcaBanco.mercantil);
+    expect(fcResolverMarcaBanco(nombre: 'Corriente Empresa', numeroCuenta: '010800001111'), FcMarcaBanco.provincial);
+    expect(fcResolverMarcaBanco(nombre: 'Bancamiga Jurídica'), FcMarcaBanco.bancamiga);
+    expect(fcResolverMarcaBanco(nombre: 'BNC Corriente'), FcMarcaBanco.bnc);
+    expect(fcResolverMarcaBanco(slug: 'facturadoCredito'), FcMarcaBanco.facturadoCredito);
+    expect(fcResolverMarcaBanco(slug: 'reembolsos'), FcMarcaBanco.reembolsos);
+    expect(fcResolverMarcaBanco(slug: 'otros'), FcMarcaBanco.otros);
+  });
+
+  testWidgets('7. FlujoCajaPantalla renderiza iconos de Dólares, Bs y Otros y los iconos de cada banco', (tester) async {
+    tester.view.physicalSize = const Size(430, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    final api = Api(
+      cliente: MockClient((req) async {
+        if (req.url.path.endsWith('/mi-panel/flujo-caja/inicio')) {
+          return _jsonResp(_inicioBase());
+        }
+        return _jsonResp(_datosBase());
+      }),
+    );
+
+    await tester.pumpWidget(_envolver(FlujoCajaPantalla(api: api)));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('tab_grupo_usd')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tab_grupo_bs')), findsOneWidget);
+    expect(find.byKey(const ValueKey('tab_grupo_otros')), findsOneWidget);
+    expect(find.byType(FcIconoGrupoMoneda), findsNWidgets(3));
+    expect(find.byType(FcIconoBanco), findsWidgets);
+
+    // Cambiar entre pestañas Bs y Otros · Período
+    await tester.ensureVisible(find.byKey(const ValueKey('tab_grupo_bs')));
+    await tester.tap(find.byKey(const ValueKey('tab_grupo_bs')));
+    await tester.pumpAndSettle();
+    expect(find.text('BDV'), findsWidgets);
+
+    await tester.ensureVisible(find.byKey(const ValueKey('tab_grupo_otros')));
+    await tester.tap(find.byKey(const ValueKey('tab_grupo_otros')));
+    await tester.pumpAndSettle();
+    expect(find.text('Facturado a crédito'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

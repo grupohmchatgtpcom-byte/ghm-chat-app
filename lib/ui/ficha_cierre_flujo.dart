@@ -15,6 +15,7 @@ import 'abrir_archivo.dart';
 import 'apariencia.dart';
 import 'ficha_comun.dart';
 import 'ficha_tarjetas.dart' show ContextoFicha;
+import 'flujo_caja_iconos.dart';
 import 'flujo_caja_ui.dart' show fcAbrirPdfOSoporte;
 import 'galeria_soportes.dart';
 
@@ -646,11 +647,13 @@ class _FilaCanal extends StatelessWidget {
       if (!_esCero(txt(k, 'egresos'))) '−${_sinMoneda(txt(k, 'egresos'))}',
     ].join(' · ');
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 4),
+      padding: const EdgeInsets.symmetric(vertical: 5),
       decoration: BoxDecoration(border: Border(top: BorderSide(color: pal.claro(_raya)))),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          FcIconoBanco.deCanal(k, size: 22),
+          const SizedBox(width: 8),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

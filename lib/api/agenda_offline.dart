@@ -440,6 +440,15 @@ class EntradaAgenda {
         pendienteSync: pendienteSync ?? this.pendienteSync,
       );
 
+  /// Indica si esta actividad está vinculada a «Planificación diaria» (`plan_diaria_{id}` o etiqueta `"Planificación"`).
+  bool get esDePlanificacionDiaria {
+    if ((clienteUuid ?? '').startsWith('plan_diaria_')) return true;
+    for (final et in etiquetas) {
+      if (et.toLowerCase().contains('planificaci')) return true;
+    }
+    return false;
+  }
+
   /// Indica si la entrada se proyecta sobre la fecha `YYYY-MM-DD` (incluyendo recurrencias).
   bool aplicaEnFecha(String ymd) {
     final base = fecha ?? '';
@@ -726,6 +735,10 @@ class AgendaOffline {
 
   static final AgendaOffline instancia = AgendaOffline._();
 
+  /// Gancho opcional que conecta `ChatsEstado` para refrescar la ficha del grupo «Planificación Diaria»
+  /// apenas se edita o marca una actividad vinculada (`plan_diaria_{id}` o etiqueta `"Planificación"`) en `Mi agenda`.
+  static VoidCallback? alSincronizarPlanificacion;
+
   @visibleForTesting
   static Directory? carpetaDePrueba;
 
@@ -967,12 +980,37 @@ class AgendaOffline {
     final cola = aListaDeMapas(p['cola']);
 
     final idExistente = aInt(campos['id']);
+    final existenteMap = idExistente > 0
+        ? entradas.where((x) => aInt(x['id']) == idExistente).firstOrNull
+        : null;
+    final existenteObj = existenteMap != null ? EntradaAgenda.fromJson(existenteMap) : null;
+    final uuidPrevio = existenteObj?.clienteUuid ?? '';
     final uuid = aTexto(campos['cliente_uuid']).isNotEmpty
         ? aTexto(campos['cliente_uuid'])
-        : 'ag_${uid}_${DateTime.now().microsecondsSinceEpoch}';
+        : (uuidPrevio.isNotEmpty
+            ? uuidPrevio
+            : 'ag_${uid}_${DateTime.now().microsecondsSinceEpoch}');
+
+    final etiquetasEnviadas = <String>[
+      if (campos['etiquetas'] is List)
+        for (final x in campos['etiquetas'] as List)
+          if (aTexto(x).trim().isNotEmpty) aTexto(x).trim(),
+    ];
+    final etiquetasPrevias = existenteObj?.etiquetas ?? const <String>[];
+    final etiquetasFinales = <String>[
+      ...(etiquetasEnviadas.isNotEmpty ? etiquetasEnviadas : etiquetasPrevias),
+    ];
+    // Si la entrada viene vinculada a Planificación diaria, nunca perder su etiqueta visual.
+    if ((uuid.startsWith('plan_diaria_') || (existenteObj?.esDePlanificacionDiaria ?? false)) &&
+        !etiquetasFinales.any((e) => e.toLowerCase().contains('planificaci'))) {
+      final originalPlan = etiquetasPrevias.where((e) => e.toLowerCase().contains('planificaci')).firstOrNull;
+      etiquetasFinales.add(originalPlan ?? 'Planificación');
+    }
+
     final payload = <String, dynamic>{
       ...campos,
       'cliente_uuid': uuid,
+      if (etiquetasFinales.isNotEmpty || campos.containsKey('etiquetas')) 'etiquetas': etiquetasFinales,
     };
 
     try {
@@ -989,6 +1027,9 @@ class AgendaOffline {
       p['entradas'] = entradas;
       await _guardarPaquete(uid, p);
       await AlarmasAgenda.reprogramar(entradas.map(EntradaAgenda.fromJson).toList());
+      if (guardada.esDePlanificacionDiaria || (existenteObj?.esDePlanificacionDiaria ?? false)) {
+        alSincronizarPlanificacion?.call();
+      }
       return guardada;
     } on ApiError catch (e) {
       if (!e.sinRed) rethrow;
@@ -1077,6 +1118,9 @@ class AgendaOffline {
         entradas[idx] = fresca.toJson();
         p['entradas'] = entradas;
         await _guardarPaquete(uid, p);
+        if (fresca.esDePlanificacionDiaria || actual.esDePlanificacionDiaria) {
+          alSincronizarPlanificacion?.call();
+        }
         return fresca;
       } on ApiError catch (e) {
         if (!e.sinRed) rethrow;
@@ -1133,6 +1177,9 @@ class AgendaOffline {
         entradas[idx] = fresca.toJson();
         p['entradas'] = entradas;
         await _guardarPaquete(uid, p);
+        if (fresca.esDePlanificacionDiaria || actual.esDePlanificacionDiaria) {
+          alSincronizarPlanificacion?.call();
+        }
         return fresca;
       } on ApiError catch (e) {
         if (!e.sinRed) rethrow;
@@ -1241,6 +1288,7 @@ class AgendaOffline {
 
     _sincronizando.add(uid);
     var procesadas = 0;
+    var tocoPlanificacion = false;
     final restantes = <Map<String, dynamic>>[];
     final entradas = aListaDeMapas(p['entradas']);
     final cuadernos = aListaDeMapas(p['cuadernos']);
@@ -1252,20 +1300,30 @@ class AgendaOffline {
         final acc = aTexto(op['accion']);
         try {
           if (acc == 'guardar') {
-            final pl = Map<String, dynamic>.from(aMapa(op['payload']))..remove('id');
+            final pl = Map<String, dynamic>.from(aMapa(op['payload']));
+            if (aInt(pl['id']) <= 0) pl.remove('id');
             final r = exigirExito(await api.postJson('/mi-panel/agenda/guardar', pl));
             final real = EntradaAgenda.fromJson(aMapa(r['entrada']));
             final idLoc = aInt(op['id_local']);
             final cu = aTexto(op['cliente_uuid']);
             final idx = entradas.indexWhere((x) => aInt(x['id']) == idLoc || aTexto(x['cliente_uuid']) == cu);
             if (idx >= 0) entradas[idx] = real.toJson();
+            if (real.esDePlanificacionDiaria || cu.startsWith('plan_diaria_')) {
+              tocoPlanificacion = true;
+            }
             procesadas++;
           } else if (acc == 'completar') {
             final id = aInt(op['id']);
-            await api.postJson('/mi-panel/agenda/$id/completar', {
+            final r = await api.postJson('/mi-panel/agenda/$id/completar', {
               if (op.containsKey('completada')) 'completada': op['completada'],
               if (op['subtarea_id'] != null) 'subtarea_id': op['subtarea_id'],
             });
+            final entRem = r['entrada'] is Map ? EntradaAgenda.fromJson(aMapa(r['entrada'])) : null;
+            final entLoc = entradas.where((x) => aInt(x['id']) == id).firstOrNull;
+            if ((entRem?.esDePlanificacionDiaria ?? false) ||
+                (entLoc != null && EntradaAgenda.fromJson(entLoc).esDePlanificacionDiaria)) {
+              tocoPlanificacion = true;
+            }
             procesadas++;
           } else if (acc == 'fijar') {
             final id = aInt(op['id']);
@@ -1298,6 +1356,9 @@ class AgendaOffline {
       p['cola'] = restantes;
       await _guardarPaquete(uid, p);
       await local?.guardar('u_${uid}_hay_cola_agenda', restantes.isEmpty ? '' : '1');
+      if (tocoPlanificacion) {
+        alSincronizarPlanificacion?.call();
+      }
     } finally {
       _sincronizando.remove(uid);
     }
@@ -1326,6 +1387,7 @@ class AgendaOffline {
     instancia._secuenciaTmp = 0;
     instancia._versionPrefs = 0;
     instancia._dirResuelto = null;
+    alSincronizarPlanificacion = null;
     carpetaDePrueba = null;
     AlarmasAgenda.ultimaCantidadProgramada = 0;
     AlarmasAgenda.permisosSolicitados = 0;

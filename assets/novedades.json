@@ -1,5 +1,22 @@
 [
   {
+    "version": "1.0.8",
+    "build": 134,
+    "fecha": "2027-01-02",
+    "novedades": [
+      {
+        "emoji": "📋",
+        "titulo": "Edición completa de Planificación diaria y sincronización en vivo",
+        "texto": "Corrige o agrega actividades en línea desde la ficha del grupo o desde el tablero de Mi panel, conservando su avance y actualizando al instante Mi agenda y el chat."
+      },
+      {
+        "emoji": "🏦",
+        "titulo": "Iconos de monedas, bancos y canales en Flujo de caja",
+        "texto": "Identificación visual inmediata en Dólares ($), Bolívares (Bs), Otros y en cada banco o billetera dentro de Flujo de caja, hojas de movimientos y fichas de cierre."
+      }
+    ]
+  },
+  {
     "version": "1.0.7",
     "build": 133,
     "fecha": "2026-12-30",

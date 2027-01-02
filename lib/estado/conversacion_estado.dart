@@ -719,6 +719,122 @@ class ConversacionEstado extends ChangeNotifier {
     }
   }
 
+  /// Actualiza de inmediato en memoria y en `AlmacenLocal` el `contenido` y `accion.snapshot` de la ficha
+  /// de `planificacion_diaria` correspondiente a [planId] (o [mensajeId]), sin esperar al siguiente ciclo de red.
+  void actualizarFichaPlanificacionEnSitio({
+    int mensajeId = 0,
+    required int planId,
+    required Map<String, dynamic> snapshot,
+  }) {
+    if (planId <= 0 && mensajeId <= 0) return;
+    var cambio = false;
+    for (var i = 0; i < mensajes.length; i++) {
+      final m = mensajes[i];
+      final acc = m.accion;
+      final coincideId = mensajeId > 0 && m.id == mensajeId;
+      final coincidePlan = planId > 0 &&
+          acc != null &&
+          acc.entidadTipo == 'planificacion_diaria' &&
+          (acc.entidadId == planId || aInt(acc.snapshot['plan_id']) == planId);
+      if (!coincideId && !coincidePlan) continue;
+      final nuevoSnap = <String, dynamic>{
+        ...(acc?.snapshot ?? const <String, dynamic>{}),
+        ...snapshot,
+      };
+      final jsonSnap = jsonEncode(nuevoSnap);
+      final entidadIdFinal = planId > 0 ? planId : (acc?.entidadId ?? 0);
+      mensajes[i] = m.conEdicion({
+        'id': m.id,
+        'contenido': jsonSnap,
+        'editado': m.editado,
+        'accion': {
+          'clave': (acc != null && acc.clave.isNotEmpty) ? acc.clave : 'planificacion_diaria',
+          'entidad_tipo': 'planificacion_diaria',
+          'entidad_id': entidadIdFinal,
+          'snapshot': nuevoSnap,
+        },
+      });
+      cambio = true;
+    }
+    if (cambio) {
+      _recalcularFichasVigentes();
+      _guardar();
+      _avisar();
+    }
+  }
+
+  /// Consulta de inmediato el poll incremental de esta conversación (`ed` -> `editados` / `cambiosDesde`)
+  /// cuando no se dispone de `ChatsEstado` encima.
+  Future<void> sondearEdiciones() async {
+    if (_cerrada) return;
+    try {
+      final r = await api.get('/ajax/poll', query: {
+        'vis': '1',
+        'conv': '$id',
+        'desde': '$ultimoIdServidor',
+        'leido': '$maxLeidoId',
+        'ed': '$ediciones',
+      });
+      if (!_cerrada && (aInt(r['conversacion_id']) == id || r['editados'] is List)) {
+        alSondear(r);
+      }
+    } on ApiError {
+      // Si no hay red o el endpoint no responde, queda aplicado el snapshot local optimista.
+    }
+  }
+
+  /// Actualiza en la caché local de mensajes (`u{miId}_conv_{convId}`) el `contenido` y `accion.snapshot`
+  /// de una ficha de `planificacion_diaria` aunque esa conversación no esté abierta en pantalla.
+  static Future<void> actualizarCacheLocalPlanificacion({
+    required AlmacenLocal? local,
+    required int miId,
+    required int convId,
+    int mensajeId = 0,
+    required int planId,
+    required Map<String, dynamic> snapshot,
+  }) async {
+    if (local == null || miId <= 0 || convId <= 0 || (planId <= 0 && mensajeId <= 0)) return;
+    final clave = 'u${miId}_conv_$convId';
+    final crudo = await local.leer(clave);
+    if (crudo == null || crudo.isEmpty) return;
+    try {
+      final dec = jsonDecode(crudo);
+      if (dec is! List) return;
+      var cambio = false;
+      final lista = dec.whereType<Map<String, dynamic>>().map(Mensaje.fromJson).toList();
+      for (var i = 0; i < lista.length; i++) {
+        final m = lista[i];
+        final acc = m.accion;
+        final coincideId = mensajeId > 0 && m.id == mensajeId;
+        final coincidePlan = planId > 0 &&
+            acc != null &&
+            acc.entidadTipo == 'planificacion_diaria' &&
+            (acc.entidadId == planId || aInt(acc.snapshot['plan_id']) == planId);
+        if (!coincideId && !coincidePlan) continue;
+        final nuevoSnap = <String, dynamic>{
+          ...(acc?.snapshot ?? const <String, dynamic>{}),
+          ...snapshot,
+        };
+        final jsonSnap = jsonEncode(nuevoSnap);
+        lista[i] = m.conEdicion({
+          'id': m.id,
+          'contenido': jsonSnap,
+          'editado': m.editado,
+          'accion': {
+            'clave': (acc != null && acc.clave.isNotEmpty) ? acc.clave : 'planificacion_diaria',
+            'entidad_tipo': 'planificacion_diaria',
+            'entidad_id': planId > 0 ? planId : (acc?.entidadId ?? 0),
+            'snapshot': nuevoSnap,
+          },
+        });
+        cambio = true;
+      }
+      if (cambio) {
+        await local.guardar(clave, jsonEncode(lista.map((m) => m.toJson()).toList()));
+      }
+    } catch (_) {}
+  }
+
   // ── Editar (como WhatsApp) ────────────────────────────────────────────
 
   void editar(Mensaje m) {

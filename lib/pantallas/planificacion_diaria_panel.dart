@@ -157,7 +157,9 @@ Future<void> abrirDetallePlanificacionDesdeFicha(
   BuildContext context, {
   required Api api,
   required int planId,
+  int convId = 0,
   String fecha = '',
+  ValueChanged<Map<String, dynamic>>? alActualizarRegistro,
   VoidCallback? alCambiar,
 }) async {
   if (planId <= 0) return;
@@ -170,10 +172,14 @@ Future<void> abrirDetallePlanificacionDesdeFicha(
     builder: (ctx) => _HojaDetallePlanificacion(
       api: api,
       registroId: planId,
-      alActualizarRegistro: (_) => cambio = true,
+      convId: convId,
+      alActualizarRegistro: (nuevo) {
+        cambio = true;
+        alActualizarRegistro?.call(nuevo);
+      },
     ),
   );
-  if (cambio) alCambiar?.call();
+  if (cambio && alActualizarRegistro == null) alCambiar?.call();
 }
 
 enum _TabPlan { dia, asignados, plantillas }
@@ -305,6 +311,8 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
       }
     }
 
+    final gid = aInt(aMapa(_datos['grupo'])['conversacion_id']);
+    var recargadoEnVivo = false;
     var cambio = false;
     await showModalBottomSheet<void>(
       context: context,
@@ -314,13 +322,24 @@ class _PlanificacionDiariaPanelPantallaState extends State<PlanificacionDiariaPa
       builder: (ctx) => _HojaDetallePlanificacion(
         api: widget.api,
         registroId: regId,
+        convId: gid,
+        desdePanel: true,
         registroInicial: regInicial,
         fotoUrlInicial: fotoInicial,
         inicialesInicial: iniInicial,
-        alActualizarRegistro: (_) => cambio = true,
+        alActualizarRegistro: (_) {
+          cambio = true;
+        },
+        alGuardarEdicionCompleta: (_) {
+          cambio = true;
+          if (mounted) {
+            recargadoEnVivo = true;
+            _cargarDatos(fecha: txt(_datos, 'fecha'));
+          }
+        },
       ),
     );
-    if (cambio && mounted) {
+    if (cambio && !recargadoEnVivo && mounted) {
       await _cargarDatos(fecha: txt(_datos, 'fecha'));
     }
   }
@@ -1518,18 +1537,24 @@ class _HojaDetallePlanificacion extends StatefulWidget {
   const _HojaDetallePlanificacion({
     required this.api,
     required this.registroId,
+    this.convId = 0,
+    this.desdePanel = false,
     this.registroInicial,
     this.fotoUrlInicial = '',
     this.inicialesInicial = 'C',
     this.alActualizarRegistro,
+    this.alGuardarEdicionCompleta,
   });
 
   final Api api;
   final int registroId;
+  final int convId;
+  final bool desdePanel;
   final Map<String, dynamic>? registroInicial;
   final String fotoUrlInicial;
   final String inicialesInicial;
   final ValueChanged<Map<String, dynamic>>? alActualizarRegistro;
+  final ValueChanged<Map<String, dynamic>>? alGuardarEdicionCompleta;
 
   @override
   State<_HojaDetallePlanificacion> createState() => _HojaDetallePlanificacionState();
@@ -1593,6 +1618,34 @@ class _HojaDetallePlanificacionState extends State<_HojaDetallePlanificacion> {
       }
     } finally {
       if (mounted) setState(() => _ocupadoTareaId = '');
+    }
+  }
+
+  Future<void> _editarPlanificacion() async {
+    final reg = _reg;
+    final id = aInt(reg?['id']) > 0 ? aInt(reg?['id']) : widget.registroId;
+    if (id <= 0) return;
+    final conv = widget.convId > 0 ? widget.convId : aInt(reg?['chat_conversacion_id']);
+    Map<String, dynamic>? guardado;
+    final msg = await abrirPlanificacionDiaria(
+      context,
+      api: widget.api,
+      conv: conv,
+      editarId: id,
+      desdePanel: widget.desdePanel,
+      alGuardarRegistro: (nuevo) => guardado = nuevo,
+    );
+    if (!mounted || (msg == null && guardado == null)) return;
+    if (guardado != null && guardado!.isNotEmpty) {
+      setState(() => _reg = guardado);
+      widget.alActualizarRegistro?.call(guardado!);
+      widget.alGuardarEdicionCompleta?.call(guardado!);
+    } else {
+      await _cargarRegistro();
+      if (mounted && _reg != null) {
+        widget.alActualizarRegistro?.call(_reg!);
+        widget.alGuardarEdicionCompleta?.call(_reg!);
+      }
     }
   }
 
@@ -1703,6 +1756,7 @@ class _HojaDetallePlanificacionState extends State<_HojaDetallePlanificacion> {
     final pct = aInt(reg['porcentaje']);
     final obs = txt(reg, 'observacion');
     final enAgenda = aBool(reg['en_agenda']);
+    final puedeEditar = reg['puede_editar'] != false && (aInt(reg['id']) > 0 || widget.registroId > 0);
 
     return ListView(
       padding: EdgeInsets.fromLTRB(16, 12, 16, MediaQuery.paddingOf(context).bottom + 20),
@@ -1753,6 +1807,24 @@ class _HojaDetallePlanificacionState extends State<_HojaDetallePlanificacion> {
           ),
         ],
         const SizedBox(height: 16),
+        if (puedeEditar) ...[
+          SizedBox(
+            width: double.infinity,
+            height: 46,
+            child: FilledButton(
+              key: const Key('pdi_det_btn_editar'),
+              style: FilledButton.styleFrom(
+                backgroundColor: accent,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                elevation: 0,
+              ),
+              onPressed: _editarPlanificacion,
+              child: const Text('✏️ Editar planificación', style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800)),
+            ),
+          ),
+          const SizedBox(height: 10),
+        ],
         if (enAgenda)
           SizedBox(
             width: double.infinity,

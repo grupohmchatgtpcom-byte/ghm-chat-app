@@ -1,8 +1,14 @@
-import 'package:flutter/material.dart';
+import 'dart:async';
+import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../estado/conversacion_estado.dart';
 import '../modelos/fichas.dart';
 import '../modelos/mensaje.dart';
 import '../modelos/util.dart';
+import '../pantallas/planificacion_diaria.dart';
 import '../pantallas/planificacion_diaria_panel.dart';
 import '../pantallas/ubicaciones_panel_hojas.dart' show UbicAvatarUsuario;
 import 'apariencia.dart';
@@ -11,7 +17,7 @@ import 'ficha_tarjetas.dart';
 import 'flujo_caja_ui.dart';
 
 /// Tarjeta en el chat de «Planificación diaria» (`renderizarTarjetaPlanificacionDiaria` en `chat/index.blade.php`).
-class TarjetaPlanificacionDiaria extends StatelessWidget {
+class TarjetaPlanificacionDiaria extends StatefulWidget {
   const TarjetaPlanificacionDiaria({
     super.key,
     required this.ficha,
@@ -24,10 +30,99 @@ class TarjetaPlanificacionDiaria extends StatelessWidget {
   final Widget? comentar;
 
   @override
+  State<TarjetaPlanificacionDiaria> createState() => _TarjetaPlanificacionDiariaState();
+}
+
+class _TarjetaPlanificacionDiariaState extends State<TarjetaPlanificacionDiaria> {
+  Map<String, dynamic>? _snapshotLocal;
+
+  @override
+  void didUpdateWidget(covariant TarjetaPlanificacionDiaria oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.ficha.entidadId != widget.ficha.entidadId ||
+        jsonEncode(oldWidget.ficha.snapshot) != jsonEncode(widget.ficha.snapshot)) {
+      _snapshotLocal = null;
+    }
+  }
+
+  Map<String, dynamic> get _snapshotActivo => _snapshotLocal ?? widget.ficha.snapshot;
+
+  int get _planId {
+    final s = _snapshotActivo;
+    return widget.ficha.entidadId > 0 ? widget.ficha.entidadId : aInt(s['plan_id']);
+  }
+
+  void _sincronizarRegistroEnFichaYChat(Map<String, dynamic> registro) {
+    final planId = _planId > 0 ? _planId : aInt(registro['id']);
+    final nuevoSnap = snapshotPlanificacionDesdeRegistro(registro, previo: _snapshotActivo);
+    if (mounted) {
+      setState(() => _snapshotLocal = nuevoSnap);
+    }
+
+    final c = widget.c;
+    ConversacionEstado? convEst = c.chats?.abierta;
+    if (convEst == null && mounted) {
+      try {
+        convEst = Provider.of<ConversacionEstado?>(context, listen: false);
+      } catch (_) {}
+    }
+
+    if (convEst != null && (c.conv <= 0 || convEst.id == c.conv)) {
+      convEst.actualizarFichaPlanificacionEnSitio(
+        mensajeId: c.mensajeId,
+        planId: planId,
+        snapshot: nuevoSnap,
+      );
+    } else if (c.local != null && c.miId > 0 && c.conv > 0) {
+      unawaited(
+        ConversacionEstado.actualizarCacheLocalPlanificacion(
+          local: c.local,
+          miId: c.miId,
+          convId: c.conv,
+          mensajeId: c.mensajeId,
+          planId: planId,
+          snapshot: nuevoSnap,
+        ),
+      );
+    }
+
+    _dispararSondeoIncremental(convEst);
+  }
+
+  void _dispararSondeoIncremental([ConversacionEstado? convEst]) {
+    final c = widget.c;
+    if (c.chats != null) {
+      unawaited(c.chats!.sondear());
+    } else if (convEst != null) {
+      unawaited(convEst.sondearEdiciones());
+    } else {
+      c.alCambiar?.call();
+    }
+  }
+
+  Future<void> _abrirEdicion(BuildContext context, int planId) async {
+    var recibioRegistro = false;
+    final msg = await abrirPlanificacionDiaria(
+      context,
+      api: widget.c.api,
+      conv: widget.c.conv,
+      editarId: planId,
+      alGuardarRegistro: (reg) {
+        recibioRegistro = true;
+        _sincronizarRegistroEnFichaYChat(reg);
+      },
+    );
+    if (msg != null && !recibioRegistro) {
+      _dispararSondeoIncremental();
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final c = widget.c;
     final p = FcPaleta.of(context);
-    final s = ficha.snapshot;
-    final planId = ficha.entidadId > 0 ? ficha.entidadId : aInt(s['plan_id']);
+    final s = _snapshotActivo;
+    final planId = _planId;
     final tareas = aListaDeMapas(s['tareas']);
     final acomp = s['acompanantes'] is List ? s['acompanantes'] as List : const [];
     final total = aInt(s['total_tareas']) > 0 ? aInt(s['total_tareas']) : tareas.length;
@@ -219,30 +314,64 @@ class TarjetaPlanificacionDiaria extends StatelessWidget {
           ],
           if (planId > 0) ...[
             const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              height: 40,
-              child: OutlinedButton(
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: teal,
-                  side: BorderSide(color: teal.withValues(alpha: 0.45)),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 40,
+                    child: OutlinedButton(
+                      key: Key('pdi_ficha_btn_avance_$planId'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: teal,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        side: BorderSide(color: teal.withValues(alpha: 0.45)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: () => abrirDetallePlanificacionDesdeFicha(
+                        context,
+                        api: c.api,
+                        planId: planId,
+                        convId: c.conv,
+                        fecha: txt(s, 'fecha'),
+                        alActualizarRegistro: _sincronizarRegistroEnFichaYChat,
+                        alCambiar: _dispararSondeoIncremental,
+                      ),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('Marcar avance', maxLines: 1),
+                      ),
+                    ),
+                  ),
                 ),
-                onPressed: () => abrirDetallePlanificacionDesdeFicha(
-                  context,
-                  api: c.api,
-                  planId: planId,
-                  fecha: txt(s, 'fecha'),
-                  alCambiar: c.alCambiar,
+                const SizedBox(width: 8),
+                Expanded(
+                  child: SizedBox(
+                    height: 40,
+                    child: OutlinedButton(
+                      key: Key('pdi_ficha_btn_editar_$planId'),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: teal.withValues(alpha: p.oscuro ? 0.18 : 0.09),
+                        foregroundColor: teal,
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        side: BorderSide(color: teal.withValues(alpha: 0.45)),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        textStyle: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800),
+                      ),
+                      onPressed: () => _abrirEdicion(context, planId),
+                      child: const FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text('✏️ Editar', maxLines: 1),
+                      ),
+                    ),
+                  ),
                 ),
-                child: const Text('Marcar avance'),
-              ),
+              ],
             ),
           ],
-          if (comentar != null) ...[
+          if (widget.comentar != null) ...[
             const SizedBox(height: 6),
-            comentar!,
+            widget.comentar!,
           ],
         ],
       ),

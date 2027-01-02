@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api.dart';
+import '../estado/chats_estado.dart';
 import '../modelos/util.dart';
 import '../ui/ficha_comun.dart';
 import '../ui/flujo_caja_ui.dart';
@@ -19,22 +20,82 @@ Color _pdiAccent(FcPaleta p) => p.oscuro ? _pdiTealDark : _pdiTeal;
 Color _pdiAccentSoft(FcPaleta p) => p.oscuro ? const Color(0x2E14B8A6) : const Color(0xFFF0FDFA);
 Color _pdiAccentBorder(FcPaleta p) => p.oscuro ? const Color(0x5514B8A6) : const Color(0xFF99F6E4);
 
-/// Abre la herramienta nativa «Planificación diaria» (desde el ⊞ del chat o desde Mi panel).
+/// Convierte un objeto `registro` devuelto por `/planificacion-diaria/guardar`, `/registro/{id}` o `/tarea`
+/// al formato exacto de `snapshot` que consume `TarjetaPlanificacionDiaria` en el chat.
+Map<String, dynamic> snapshotPlanificacionDesdeRegistro(
+  Map<String, dynamic> reg, {
+  Map<String, dynamic> previo = const {},
+}) {
+  final planId = aInt(reg['id']) > 0 ? aInt(reg['id']) : (aInt(reg['plan_id']) > 0 ? aInt(reg['plan_id']) : aInt(previo['plan_id']));
+  final tareas = aListaDeMapas(reg['tareas']);
+  final total = reg.containsKey('total_tareas') ? aInt(reg['total_tareas']) : tareas.length;
+  final cumplidas = reg.containsKey('tareas_cumplidas')
+      ? aInt(reg['tareas_cumplidas'])
+      : tareas.where((t) => aBool(t['hecho'])).length;
+  final pct = reg.containsKey('porcentaje')
+      ? aInt(reg['porcentaje'])
+      : (total > 0 ? ((cumplidas / total) * 100).round() : 0);
+  final colabNombre = txt(reg, 'colaborador_nombre').isNotEmpty
+      ? txt(reg, 'colaborador_nombre')
+      : (txt(previo, 'colaborador_nombre').isNotEmpty ? txt(previo, 'colaborador_nombre') : 'Colaborador');
+  final ubicacion = reg.containsKey('ubicacion_nombre')
+      ? txt(reg, 'ubicacion_nombre')
+      : (reg.containsKey('ubicacion') ? txt(reg, 'ubicacion') : txt(previo, 'ubicacion'));
+  final fechaHumana = txt(reg, 'fecha_etiqueta').isNotEmpty
+      ? txt(reg, 'fecha_etiqueta')
+      : (txt(reg, 'fecha_humana').isNotEmpty ? txt(reg, 'fecha_humana') : txt(previo, 'fecha_humana'));
+  final hora = txt(reg, 'hora_actualizado').isNotEmpty
+      ? txt(reg, 'hora_actualizado')
+      : (txt(reg, 'hora_creado').isNotEmpty
+          ? txt(reg, 'hora_creado')
+          : (txt(reg, 'hora').isNotEmpty ? txt(reg, 'hora') : txt(previo, 'hora')));
+  final foto = txt(reg, 'reconocido_foto_url').isNotEmpty
+      ? txt(reg, 'reconocido_foto_url')
+      : (txt(reg, 'colaborador_foto').isNotEmpty ? txt(reg, 'colaborador_foto') : txt(previo, 'colaborador_foto'));
+
+  return <String, dynamic>{
+    ...previo,
+    'titulo': 'Planificación diaria',
+    'push': '📋 $colabNombre · $cumplidas/$total tareas${ubicacion.isNotEmpty ? ' · $ubicacion' : ''}',
+    if (planId > 0) 'plan_id': planId,
+    if (txt(reg, 'fecha').isNotEmpty) 'fecha': txt(reg, 'fecha'),
+    if (fechaHumana.isNotEmpty) 'fecha_humana': fechaHumana,
+    if (hora.isNotEmpty) 'hora': hora,
+    if (aInt(reg['colaborador_id']) > 0) 'colaborador_id': aInt(reg['colaborador_id']),
+    'colaborador_nombre': colabNombre,
+    if (reg.containsKey('colaborador_cargo')) 'colaborador_cargo': txt(reg, 'colaborador_cargo'),
+    if (foto.isNotEmpty) 'colaborador_foto': foto,
+    if (txt(reg, 'reconocido_metodo').isNotEmpty) 'reconocido_metodo': txt(reg, 'reconocido_metodo'),
+    'ubicacion': ubicacion,
+    if (reg.containsKey('acompanantes')) 'acompanantes': reg['acompanantes'] ?? const [],
+    'tareas': tareas,
+    'total_tareas': total,
+    'tareas_cumplidas': cumplidas,
+    'porcentaje': pct,
+    'observacion': reg.containsKey('observacion') ? txt(reg, 'observacion') : txt(previo, 'observacion'),
+  };
+}
+
+/// Abre la herramienta nativa «Planificación diaria» (desde el ⊞ del chat, ficha o Mi panel).
 /// Devuelve el mensaje de confirmación si se publicó/actualizó algo, o null si se canceló.
 Future<String?> abrirPlanificacionDiaria(
   BuildContext context, {
   required Api api,
   int conv = 0,
+  int editarId = 0,
   int colaboradorPreseleccionado = 0,
   bool desdePanel = false,
+  ValueChanged<Map<String, dynamic>>? alGuardarRegistro,
 }) {
   return Navigator.of(context).push<String>(
     MaterialPageRoute(
       builder: (_) => PlanificacionDiariaPantalla(
         api: api,
         conv: conv,
+        editarId: editarId,
         colaboradorPreseleccionado: colaboradorPreseleccionado,
         desdePanel: desdePanel,
+        alGuardarRegistro: alGuardarRegistro,
       ),
     ),
   );
@@ -49,7 +110,7 @@ class _TareaPlan {
   });
 
   final String id;
-  final String texto;
+  String texto;
   bool hecho;
   String? hora;
 
@@ -67,14 +128,18 @@ class PlanificacionDiariaPantalla extends StatefulWidget {
     super.key,
     required this.api,
     this.conv = 0,
+    this.editarId = 0,
     this.colaboradorPreseleccionado = 0,
     this.desdePanel = false,
+    this.alGuardarRegistro,
   });
 
   final Api api;
   final int conv;
+  final int editarId;
   final int colaboradorPreseleccionado;
   final bool desdePanel;
+  final ValueChanged<Map<String, dynamic>>? alGuardarRegistro;
 
   @override
   State<PlanificacionDiariaPantalla> createState() => _PlanificacionDiariaPantallaState();
@@ -83,6 +148,8 @@ class PlanificacionDiariaPantalla extends StatefulWidget {
 class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantalla> {
   final _scrollCtrl = ScrollController();
   final _nuevaTareaCtrl = TextEditingController();
+  final _editarTareaCtrl = TextEditingController();
+  final _editarTareaFocus = FocusNode();
   final _obsCtrl = TextEditingController();
 
   bool _cargando = true;
@@ -90,6 +157,8 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
   String? _error;
 
   String _hoyEtiqueta = '';
+  String _fechaEditar = '';
+  String _fechaEditarEtiqueta = '';
   int _convId = 0;
   int _usuarioId = 0;
   bool _puedeVerPanel = false;
@@ -111,7 +180,9 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
   Map<int, int> _freqCompLocal = {};
 
   final List<_TareaPlan> _tareas = [];
+  String? _editandoTareaId;
   List<String> _pendientesAnteriores = const [];
+  List<String> _soportesExistentes = const [];
   int _planHoyId = 0;
   bool _agregarAgenda = true;
   bool _reenviarFicha = false;
@@ -127,6 +198,8 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
   void dispose() {
     _scrollCtrl.dispose();
     _nuevaTareaCtrl.dispose();
+    _editarTareaCtrl.dispose();
+    _editarTareaFocus.dispose();
     _obsCtrl.dispose();
     super.dispose();
   }
@@ -184,7 +257,9 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
     try {
       final q = <String, String>{
         if (widget.conv > 0) 'conv': '${widget.conv}',
-        if (widget.colaboradorPreseleccionado > 0) 'colaborador_id': '${widget.colaboradorPreseleccionado}',
+        if (widget.editarId > 0) 'editar': '${widget.editarId}',
+        if (widget.colaboradorPreseleccionado > 0 && widget.editarId <= 0)
+          'colaborador_id': '${widget.colaboradorPreseleccionado}',
       };
       final d = exigirExito(await widget.api.get('/planificacion-diaria/inicio', query: q));
       _hoyEtiqueta = txt(d, 'hoy_etiqueta');
@@ -235,22 +310,52 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
           .where((s) => s.isNotEmpty)
           .toList();
 
-      final preId = aInt(d['colaborador_preseleccionado']) > 0
-          ? aInt(d['colaborador_preseleccionado'])
-          : widget.colaboradorPreseleccionado;
+      final regEditar = d['registro_editar'] is Map
+          ? aMapa(d['registro_editar'])
+          : (widget.editarId > 0 && d['plan_hoy'] is Map ? aMapa(d['plan_hoy']) : null);
 
-      if (preId > 0 && aInt(_colaborador?['id']) != preId) {
-        final pre = _colaboradores.cast<Map<String, dynamic>?>().firstWhere(
-              (c) => aInt(c?['id']) == preId,
-              orElse: () => null,
-            );
-        if (mounted) setState(() => _cargando = false);
-        if (pre != null) {
-          await _seleccionarResponsable(pre);
-          return;
+      if (regEditar != null && regEditar.isNotEmpty) {
+        _fechaEditar = txt(regEditar, 'fecha');
+        _fechaEditarEtiqueta = txt(regEditar, 'fecha_etiqueta');
+        final cidEd = aInt(regEditar['colaborador_id']);
+        if (cidEd > 0 && aInt(_colaborador?['id']) != cidEd) {
+          final encontrado = _colaboradores.cast<Map<String, dynamic>?>().firstWhere(
+                (c) => aInt(c?['id']) == cidEd,
+                orElse: () => null,
+              );
+          _colaborador = encontrado != null
+              ? Map<String, dynamic>.from(encontrado)
+              : {
+                  'id': cidEd,
+                  'nombre_completo': txt(regEditar, 'colaborador_nombre').isNotEmpty
+                      ? txt(regEditar, 'colaborador_nombre')
+                      : 'Colaborador',
+                  'cargo': txt(regEditar, 'colaborador_cargo'),
+                  'location_id': aInt(regEditar['location_id']) > 0 ? aInt(regEditar['location_id']) : null,
+                  'ubicacion_nombre': txt(regEditar, 'ubicacion_nombre'),
+                  'foto_url': txt(regEditar, 'reconocido_foto_url'),
+                };
         }
-      } else if (d['plan_hoy'] is Map) {
-        _aplicarPlanExistente(aMapa(d['plan_hoy']));
+        _aplicarPlanExistente(regEditar);
+        _asegurarPlantillaActivaParaSede();
+      } else {
+        final preId = aInt(d['colaborador_preseleccionado']) > 0
+            ? aInt(d['colaborador_preseleccionado'])
+            : widget.colaboradorPreseleccionado;
+
+        if (preId > 0 && aInt(_colaborador?['id']) != preId) {
+          final pre = _colaboradores.cast<Map<String, dynamic>?>().firstWhere(
+                (c) => aInt(c?['id']) == preId,
+                orElse: () => null,
+              );
+          if (mounted) setState(() => _cargando = false);
+          if (pre != null) {
+            await _seleccionarResponsable(pre);
+            return;
+          }
+        } else if (d['plan_hoy'] is Map) {
+          _aplicarPlanExistente(aMapa(d['plan_hoy']));
+        }
       }
 
       if (mounted) setState(() => _cargando = false);
@@ -265,12 +370,20 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
   }
 
   void _aplicarPlanExistente(Map<String, dynamic>? plan) {
+    _editandoTareaId = null;
     if (plan == null || plan.isEmpty) {
       _planHoyId = 0;
       _reenviarFicha = false;
+      _soportesExistentes = const [];
       return;
     }
     _planHoyId = aInt(plan['id']);
+    if (txt(plan, 'fecha').isNotEmpty && widget.editarId > 0 && _fechaEditar.isEmpty) {
+      _fechaEditar = txt(plan, 'fecha');
+    }
+    if (txt(plan, 'fecha_etiqueta').isNotEmpty && widget.editarId > 0 && _fechaEditarEtiqueta.isEmpty) {
+      _fechaEditarEtiqueta = txt(plan, 'fecha_etiqueta');
+    }
     final lid = aInt(plan['location_id']);
     if (lid > 0) {
       _locationId = lid;
@@ -291,6 +404,11 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
       ..addAll(aListaDeMapas(plan['acompanantes']).map((a) => aInt(a['id'])).where((id) => id > 0));
     _obsCtrl.text = txt(plan, 'observacion');
     _agregarAgenda = plan['en_agenda'] != false;
+    final rawSop = plan['soportes'] is List ? plan['soportes'] as List : const [];
+    _soportesExistentes = rawSop
+        .map((s) => s is Map ? txt(aMapa(s), 'ruta') : '$s'.trim())
+        .where((r) => r.isNotEmpty)
+        .toList();
   }
 
   Future<void> _seleccionarResponsable(Map<String, dynamic> c) async {
@@ -319,6 +437,7 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
     try {
       final d = exigirExito(await widget.api.get('/planificacion-diaria/estado-colaborador', query: {
         'colaborador_id': '$cid',
+        if (_fechaEditar.isNotEmpty) 'fecha': _fechaEditar,
       }));
       if (!mounted || aInt(_colaborador?['id']) != cid) return;
       setState(() {
@@ -337,7 +456,11 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
             .toList();
         if (d['plan_hoy'] is Map) {
           _aplicarPlanExistente(aMapa(d['plan_hoy']));
-          _avisar('Planificación de hoy cargada.');
+          _avisar(_fechaEditar.isNotEmpty ? 'Planificación existente cargada.' : 'Planificación de hoy cargada.');
+        } else if (widget.editarId > 0) {
+          // Si está corrigiendo el responsable de una planificación existente y el nuevo colaborador aún no tiene plan ese día,
+          // conserva el registro y las actividades que está editando.
+          _planHoyId = widget.editarId;
         } else {
           _aplicarPlanExistente(null);
         }
@@ -393,6 +516,58 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
     }
     HapticFeedback.selectionClick();
     setState(() => _tareas.add(_TareaPlan(id: _uidTarea(), texto: t)));
+  }
+
+  void _iniciarEdicionTarea(_TareaPlan t) {
+    if (_editandoTareaId != null && _editandoTareaId != t.id) {
+      _confirmarEdicionTareaActiva(silencioso: true);
+    }
+    HapticFeedback.selectionClick();
+    setState(() {
+      _editandoTareaId = t.id;
+      _editarTareaCtrl.text = t.texto;
+      _editarTareaCtrl.selection = TextSelection.collapsed(offset: t.texto.length);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _editandoTareaId == t.id) {
+        _editarTareaFocus.requestFocus();
+      }
+    });
+  }
+
+  bool _confirmarEdicionTareaActiva({bool silencioso = false}) {
+    final activoId = _editandoTareaId;
+    if (activoId == null) return true;
+    final idx = _tareas.indexWhere((x) => x.id == activoId);
+    if (idx < 0) {
+      setState(() => _editandoTareaId = null);
+      return true;
+    }
+    final nuevo = _editarTareaCtrl.text.trim();
+    if (nuevo.isEmpty) {
+      if (silencioso) {
+        setState(() => _editandoTareaId = null);
+        return true;
+      }
+      _avisar('La actividad no puede quedar vacía.', error: true);
+      return false;
+    }
+    final duplicada = _tareas.asMap().entries.any(
+          (e) => e.key != idx && e.value.texto.trim().toLowerCase() == nuevo.toLowerCase(),
+        );
+    if (duplicada) {
+      if (silencioso) {
+        setState(() => _editandoTareaId = null);
+        return true;
+      }
+      _avisar('Esa actividad ya está en tu lista.', error: true);
+      return false;
+    }
+    setState(() {
+      _tareas[idx].texto = nuevo;
+      _editandoTareaId = null;
+    });
+    return true;
   }
 
   List<Map<String, dynamic>> _plantillasRapidasParaSede() {
@@ -516,6 +691,14 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
       return;
     }
 
+    if (_editandoTareaId != null) {
+      if (_editarTareaCtrl.text.trim().isEmpty) {
+        setState(() => _editandoTareaId = null);
+      } else if (!_confirmarEdicionTareaActiva()) {
+        return;
+      }
+    }
+
     final pendiente = _nuevaTareaCtrl.text.trim();
     if (pendiente.isNotEmpty) {
       _agregarTareaTexto(pendiente);
@@ -540,9 +723,12 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
                 orElse: () => null,
               );
       final ubicNom = ubicSel != null ? txt(ubicSel, 'nombre') : _ubicacionNombre;
+      final regIdEnviar = _planHoyId > 0 ? _planHoyId : widget.editarId;
 
       final res = exigirExito(await widget.api.postJson('/planificacion-diaria/guardar', {
         'conv': _convId,
+        if (regIdEnviar > 0) 'registro_id': regIdEnviar,
+        if (_fechaEditar.isNotEmpty) 'fecha': _fechaEditar,
         'colaborador_id': cid,
         if (_locationId != null && _locationId! > 0) 'location_id': _locationId,
         if (ubicNom.isNotEmpty) 'ubicacion_nombre': ubicNom,
@@ -551,14 +737,17 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
         'observacion': _obsCtrl.text.trim(),
         'agregar_agenda': _agregarAgenda ? 1 : 0,
         'reenviar_ficha': _reenviarFicha ? 1 : 0,
-        'soportes_existentes': const <String>[],
+        'soportes_existentes': _soportesExistentes,
       }));
 
       final msg = txt(res, 'msg').isEmpty ? 'Planificación publicada.' : txt(res, 'msg');
       if (res['registro'] is Map) {
-        _aplicarPlanExistente(aMapa(res['registro']));
+        final regGuardado = aMapa(res['registro']);
+        _aplicarPlanExistente(regGuardado);
+        widget.alGuardarRegistro?.call(regGuardado);
       }
       _reenviarFicha = false;
+      ChatsEstado.sondearActivo();
 
       if (!mounted) return;
       HapticFeedback.mediumImpact();
@@ -624,6 +813,14 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
     final pct = totalTareas > 0 ? ((hechas / totalTareas) * 100).round() : 0;
     final todoListo = totalTareas > 0 && hechas == totalTareas;
 
+    final enModoEditar = widget.editarId > 0;
+    final subtituloFecha = (enModoEditar && _fechaEditarEtiqueta.isNotEmpty)
+        ? _fechaEditarEtiqueta
+        : _hoyEtiqueta;
+    final etiquetaBotonGuardar = enModoEditar
+        ? 'Guardar cambios'
+        : (_planHoyId > 0 ? 'Actualizar planificación' : 'Publicar planificación');
+
     return Scaffold(
       backgroundColor: p.bg,
       body: Column(
@@ -651,14 +848,14 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Planificación diaria',
+                        enModoEditar ? 'Editar planificación' : 'Planificación diaria',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: p.label, letterSpacing: -0.3),
                       ),
-                      if (_hoyEtiqueta.isNotEmpty)
+                      if (subtituloFecha.isNotEmpty)
                         Text(
-                          _hoyEtiqueta,
+                          subtituloFecha,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: p.label2),
@@ -742,7 +939,7 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
                   onPressed: _guardando ? null : _guardar,
                   child: _guardando
                       ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.3, color: Colors.white))
-                      : Text(_planHoyId > 0 ? 'Actualizar planificación' : 'Publicar planificación'),
+                      : Text(etiquetaBotonGuardar),
                 ),
               ),
             ),
@@ -1264,39 +1461,116 @@ class _PlanificacionDiariaPantallaState extends State<PlanificacionDiariaPantall
                           ),
                         ),
                       ),
-                      Expanded(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {
-                            HapticFeedback.selectionClick();
-                            setState(() => _tareas[i].hecho = !_tareas[i].hecho);
-                          },
+                      if (_editandoTareaId == _tareas[i].id) ...[
+                        Expanded(
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            child: Text(
-                              _tareas[i].texto,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                                color: _tareas[i].hecho ? p.label2 : p.label,
-                                decoration: _tareas[i].hecho ? TextDecoration.lineThrough : null,
+                            padding: const EdgeInsets.symmetric(vertical: 5),
+                            child: TextField(
+                              key: Key('pdi_inp_editar_tarea_$i'),
+                              controller: _editarTareaCtrl,
+                              focusNode: _editarTareaFocus,
+                              maxLength: 180,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) => _confirmarEdicionTareaActiva(),
+                              style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: p.label),
+                              decoration: InputDecoration(
+                                counterText: '',
+                                isDense: true,
+                                filled: true,
+                                fillColor: p.bg,
+                                contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide(color: accent, width: 1.4),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide(color: accent, width: 1.4),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                  borderSide: BorderSide(color: accent, width: 1.6),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                      ),
-                      Semantics(
-                        button: true,
-                        label: 'Eliminar actividad',
-                        child: FcToque(
-                          alTocar: () => setState(() => _tareas.removeAt(i)),
-                          child: SizedBox(
-                            width: 40,
-                            height: 40,
-                            child: Icon(Icons.close_rounded, size: 18, color: p.label3),
+                        const SizedBox(width: 6),
+                        Semantics(
+                          button: true,
+                          label: 'Confirmar edición de actividad',
+                          child: FcToque(
+                            alTocar: () => _confirmarEdicionTareaActiva(),
+                            child: Container(
+                              key: Key('pdi_btn_listo_tarea_$i'),
+                              height: 36,
+                              padding: const EdgeInsets.symmetric(horizontal: 11),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: accent,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: const Text(
+                                'Listo',
+                                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: Colors.white),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                      ] else ...[
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _tareas[i].hecho = !_tareas[i].hecho);
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Text(
+                                _tareas[i].texto,
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w600,
+                                  color: _tareas[i].hecho ? p.label2 : p.label,
+                                  decoration: _tareas[i].hecho ? TextDecoration.lineThrough : null,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Semantics(
+                          button: true,
+                          label: 'Editar actividad',
+                          child: FcToque(
+                            alTocar: () => _iniciarEdicionTarea(_tareas[i]),
+                            child: SizedBox(
+                              key: Key('pdi_btn_editar_tarea_$i'),
+                              width: 40,
+                              height: 40,
+                              child: Icon(Icons.edit_outlined, size: 17.5, color: p.label2),
+                            ),
+                          ),
+                        ),
+                        Semantics(
+                          button: true,
+                          label: 'Eliminar actividad',
+                          child: FcToque(
+                            alTocar: () => setState(() {
+                              if (_editandoTareaId == _tareas[i].id) {
+                                _editandoTareaId = null;
+                              }
+                              _tareas.removeAt(i);
+                            }),
+                            child: SizedBox(
+                              key: Key('pdi_btn_quitar_tarea_$i'),
+                              width: 40,
+                              height: 40,
+                              child: Icon(Icons.close_rounded, size: 18, color: p.label3),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ],

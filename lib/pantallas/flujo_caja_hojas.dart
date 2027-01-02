@@ -9,6 +9,7 @@ import '../api/api.dart';
 import '../modelos/util.dart';
 import '../ui/camara.dart';
 import '../ui/ficha_comun.dart' show avisoCorto, txt;
+import '../ui/flujo_caja_iconos.dart';
 import '../ui/flujo_caja_ui.dart';
 import 'comentarios.dart';
 import 'egresos.dart';
@@ -578,6 +579,15 @@ class _HojaDetalleMovimiento extends StatelessWidget {
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.end,
                                     children: [
+                                      if (filas[i].k == 'Canal' || filas[i].k == 'Banco') ...[
+                                        FcIconoBanco.deNombre(
+                                          filas[i].k == 'Banco' ? txt(mov, 'banco') : txt(mov, 'canal_nombre'),
+                                          formaPago: txt(mov, 'forma_pago_label'),
+                                          moneda: esUsdCanal ? 'usd' : 'bs',
+                                          size: 20,
+                                        ),
+                                        const SizedBox(width: 7),
+                                      ],
                                       Flexible(
                                         child: Text(
                                           filas[i].v,
@@ -1298,7 +1308,15 @@ class _HojaRegistrarMovimientoState extends State<_HojaRegistrarMovimiento> {
                           for (final op in _formasFiltradas)
                             DropdownMenuItem<String>(
                               value: txt(op, 'clave'),
-                              child: Text(txt(op, 'label'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              child: Row(
+                                children: [
+                                  FcIconoBanco.deFormaPago(op, size: 22),
+                                  const SizedBox(width: 9),
+                                  Expanded(
+                                    child: Text(txt(op, 'label'), maxLines: 1, overflow: TextOverflow.ellipsis),
+                                  ),
+                                ],
+                              ),
                             ),
                         ],
                         onChanged: (v) {
@@ -1334,12 +1352,20 @@ class _HojaRegistrarMovimientoState extends State<_HojaRegistrarMovimiento> {
                             for (final c in widget.cuentas)
                               DropdownMenuItem<String>(
                                 value: '${aInt(c['id'])}',
-                                child: Text(
-                                  txt(c, 'numero').length >= 4
-                                      ? '${txt(c, 'nombre')} · ${txt(c, 'numero').substring(txt(c, 'numero').length - 4)}'
-                                      : txt(c, 'nombre'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                child: Row(
+                                  children: [
+                                    FcIconoBanco.deCuenta(c, size: 22),
+                                    const SizedBox(width: 9),
+                                    Expanded(
+                                      child: Text(
+                                        txt(c, 'numero').length >= 4
+                                            ? '${txt(c, 'nombre')} · ${txt(c, 'numero').substring(txt(c, 'numero').length - 4)}'
+                                            : txt(c, 'nombre'),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                           ],
@@ -2218,6 +2244,8 @@ class _HojaCierresDiariosState extends State<_HojaCierresDiarios> {
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                       child: Row(
                         children: [
+                          FcIconoBanco.deCanal(c, size: 30),
+                          const SizedBox(width: 10),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -2858,7 +2886,18 @@ class _TarjetaSoporteRealDraft extends StatelessWidget {
                   decoration: _decoCampo(p, hint: 'Canal'),
                   items: [
                     for (final c in _canalesSoportesReales)
-                      DropdownMenuItem(value: c.nombre, child: Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      DropdownMenuItem(
+                        value: c.nombre,
+                        child: Row(
+                          children: [
+                            FcIconoBanco.deNombre(c.nombre, moneda: c.moneda, size: 20),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(c.nombre, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            ),
+                          ],
+                        ),
+                      ),
                   ],
                   onChanged: (v) {
                     if (v == null) return;
